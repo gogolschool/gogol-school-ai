@@ -148,6 +148,55 @@ class Runner(unittest.TestCase):
         s.run(now=at(5), leads=[lead(2, 8), lead(3, 8)], shifts=SHIFT, send=self.send, edit=bad)
         self.assertEqual(len(self.sent), 2)
 
+    def test_existing_leads_never_notified_or_reminded(self):
+        # заявки, которые уже были в системе к запуску, — ни уведомления, ни напоминания
+        d = tempfile.mkdtemp()
+        s.STATE_FILE = os.path.join(d, "state.json")
+        old = [lead(1, 9, created="2026-10-20T10:00:00Z"), lead(2, 8, created="2026-10-26T11:59:00Z")]
+        s.run(now=NOW, leads=old, shifts=SHIFT, send=self.send, edit=self.edit)
+        for minutes in (40, 120, 600, 3000):
+            s.run(now=at(minutes), leads=old, shifts=SHIFT, send=self.send, edit=self.edit)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.edited, [])
+
+    def test_reminder_once_even_across_many_runs(self):
+        L = lead(2, 8, created="2026-10-26T12:00:00Z")
+        self.go(0, [L])
+        for minutes in range(40, 600, 2):
+            self.go(minutes, [L])
+        self.assertEqual(sum(1 for t, r in self.sent if r is not None), 1)
+
+    def test_failed_reminder_not_retried(self):
+        L = lead(2, 8, created="2026-10-26T12:00:00Z")
+        self.go(0, [L])
+
+        def boom(text, reply_to=None):
+            if reply_to:
+                raise RuntimeError("telegram down")
+            return self.send(text, reply_to)
+        s.run(now=at(40), leads=[L], shifts=SHIFT, send=boom, edit=self.edit)
+        self.go(42, [L])
+        self.go(100, [L])
+        self.assertEqual(sum(1 for t, r in self.sent if r is not None), 0)
+
+    def test_crash_after_reminder_does_not_duplicate(self):
+        L = lead(2, 8, created="2026-10-26T12:00:00Z")
+        self.go(0, [L])
+
+        def crash_edit(mid, text):
+            raise KeyboardInterrupt   # падение процесса уже после напоминания
+        with self.assertRaises(KeyboardInterrupt):
+            s.run(now=at(40), leads=[L], shifts=SHIFT, send=self.send, edit=crash_edit)
+        self.go(42, [L])
+        self.assertEqual(sum(1 for t, r in self.sent if r is not None), 1)
+
+    def test_failed_notification_retried(self):
+        def down(text, reply_to=None):
+            raise RuntimeError("telegram down")
+        s.run(now=at(0), leads=[lead(2, 8)], shifts=SHIFT, send=down, edit=self.edit)
+        self.go(2, [lead(2, 8)])
+        self.assertEqual(len(self.sent), 1)
+
     def test_report(self):
         rows = [{"created": "2026-10-26T12:00:00Z", "work_min": m, "reminded": m >= 40} for m in (10, 30, 90)]
         out = s.report(rows)

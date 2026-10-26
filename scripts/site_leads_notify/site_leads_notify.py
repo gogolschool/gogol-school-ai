@@ -23,6 +23,7 @@ import json
 import os
 import statistics
 import sys
+import time
 import traceback
 import urllib.error
 import urllib.parse
@@ -257,7 +258,8 @@ def plan(leads, state, now, shifts=()):
             reminds.append((info["contact"], remind_text(r, on_shift_tags(shifts, now)), rid))
             touch(info["contact"])
 
-    actions = []
+    # напоминания первыми: если прогон упадёт на правке сообщения, напоминание уже ушло
+    actions = [("remind", key, msgs.get(key, {}).get("msg_id"), text, rid) for key, text, rid in reminds]
     for key in touched:
         m = msgs.get(key)
         if not m:
@@ -270,8 +272,6 @@ def plan(leads, state, now, shifts=()):
             actions.append(("send", key, text))
         elif digest(text) != m.get("hash"):
             actions.append(("edit", key, m["msg_id"], text))
-    for key, text, rid in reminds:
-        actions.append(("remind", key, msgs.get(key, {}).get("msg_id"), text, rid))
 
     seen = {k: v for k, v in seen.items() if now - _dt(v) <= KEEP}
     reqs = {k: v for k, v in reqs.items() if now - _dt(v["created"]) <= KEEP}
@@ -305,8 +305,16 @@ def ozma_rows(query):
     body = urllib.parse.urlencode({
         "grant_type": "password", "client_id": h["X-Ozma-Client-ID"], "client_secret": h["X-Ozma-Client-Secret"],
         "username": h["X-Ozma-Username"], "password": h["X-Ozma-Password"]}).encode()
-    with urllib.request.urlopen(h["X-Ozma-Auth-URL"], body, timeout=60) as r:
-        token = json.load(r)["access_token"]
+    for attempt in range(3):
+        # Keycloak изредка отвечает 401 на верные креды — повторяем (26.10.2026: 2 из ~15 прогонов)
+        try:
+            with urllib.request.urlopen(h["X-Ozma-Auth-URL"], body, timeout=60) as r:
+                token = json.load(r)["access_token"]
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 401 or attempt == 2:
+                raise
+            time.sleep(5)
     url = h["X-Ozma-URL"].rstrip("/") + "/views/anonymous/entries?" + urllib.parse.urlencode({"__query": query})
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
     with urllib.request.urlopen(req, timeout=120) as r:
@@ -397,34 +405,48 @@ def run(dry=False, now=None, leads=None, shifts=None, send=None, edit=None):
             save_json(STATE_FILE, {"seen": seen, "msgs": {}, "reqs": {}})
         return ["первый запуск: запомнила %d заявок, уведомлений нет" % len(seen)]
     actions, state, done_rows = plan(leads, stored, now, shifts)
+    # reminded=True уже стоит в state: пишем его на диск ДО отправки, чтобы при падении
+    # посреди прогона напоминание не ушло второй раз (правило Бэллы: строго одно).
+    if not dry:
+        save_json(STATE_FILE, state)
     log = []
     for a in actions:
         kind, key = a[0], a[1]
         m = state["msgs"][key]
-        if kind == "send":
-            text = a[2]
-            m["msg_id"] = 0 if dry else send(text)
-            m["hash"] = digest(text)
-            log.append("новое сообщение: контакт %s, заявки %s" % (key, ",".join(m["req_ids"])))
-        elif kind == "edit":
-            text = a[3]
-            if not dry:
-                try:
-                    edit(a[2], text)
-                except Exception:
-                    # сообщение удалили или оно слишком старое — шлём заново
-                    m["msg_id"] = send(text)
-            m["hash"] = digest(text)
-            log.append("обновила сообщение %s: контакт %s" % (m["msg_id"], key))
-        else:
-            text = a[3]
-            if not dry:
-                send(text, reply_to=m["msg_id"])
-            log.append("напоминание: заявка %s" % a[4])
+        try:
+            if kind == "send":
+                text = a[2]
+                m["msg_id"] = 0 if dry else send(text)
+                m["hash"] = digest(text)
+                log.append("новое сообщение: контакт %s, заявки %s" % (key, ",".join(m["req_ids"])))
+            elif kind == "edit":
+                text = a[3]
+                if not dry:
+                    try:
+                        edit(a[2], text)
+                    except Exception:
+                        # сообщение удалили или оно слишком старое — шлём заново
+                        m["msg_id"] = send(text)
+                m["hash"] = digest(text)
+                log.append("обновила сообщение %s: контакт %s" % (m["msg_id"], key))
+            else:
+                text = a[3]
+                if not dry:
+                    send(text, reply_to=m["msg_id"])
+                log.append("напоминание: заявка %s" % a[4])
+        except Exception as e:
+            if kind == "send":
+                # уведомление не ушло — забываем заявки, следующий прогон отправит их заново
+                for rid in m["req_ids"]:
+                    state["seen"].pop(rid, None)
+                    state["reqs"].pop(rid, None)
+                state["msgs"].pop(key, None)
+            # неудачное напоминание не повторяем: reminded уже True
+            log.append("ошибка (%s, контакт %s): %s" % (kind, key, e))
         if dry:
             log.append(text)
-    if not dry:
-        save_json(STATE_FILE, state)
+        if not dry:
+            save_json(STATE_FILE, state)
         if done_rows:
             with open(PROCESSED_FILE, "a") as f:
                 for row in done_rows:
