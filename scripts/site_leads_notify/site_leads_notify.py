@@ -191,13 +191,13 @@ def msg_text(reqs, infos=None):
         lines.append("")
         lines.append("Заявок от человека: %d — сообщение обновляется, не дублируется." % len(reqs))
     lines.append("")
-    lines.append("Обработали — напишите в заявке «Комментарий» свое имя.")
+    lines.append("Обработали — напишите в заявке «Комментарий» свое имя и в поле «Как связались» способ связи.")
     return "\n".join(lines)
 
 
 def remind_text(r, tags):
     return ("⏰ %s, заявка %s (%s) ждёт %d рабочих минут. Свяжитесь и напишите в заявке "
-            "«Комментарий» свое имя." % (" ".join(tags), esc(r["who"] or r["contact"].get("pun")),
+            "«Комментарий» свое имя и в поле «Как связались» способ связи." % (" ".join(tags), esc(r["who"] or r["contact"].get("pun")),
                                    esc(r["product"].get("pun")), DEADLINE_MIN))
 
 
