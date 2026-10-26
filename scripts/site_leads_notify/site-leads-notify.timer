@@ -1,0 +1,9 @@
+[Unit]
+Description=site-leads-notify каждые 2 минуты
+
+[Timer]
+OnCalendar=*:0/2
+Persistent=true
+
+[Install]
+WantedBy=timers.target
