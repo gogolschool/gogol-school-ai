@@ -48,8 +48,8 @@ PROCESSED_FILE = os.path.join(HERE, "processed.jsonl")
 FAIL_ALERT_AFTER = 3
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 
-# Отбор — как во вью crm.report_by_orders: формы сайта (агрегаторы *_site) и записи в
-# Waiting List, которые создал сайт/бот (api@gogol.school).
+# Отбор — как во вью crm.report_by_orders, но без листа ожидания со страниц программ:
+# формы сайта (агрегаторы *_site) и записи в Waiting List из Telegram-бота (api@gogol.school).
 LEADS_QUERY = """
 SELECT f.id AS id, f.contact AS contact, f.contact=>main_name AS who, f.action AS product,
   f.request_status AS status, f.create_datetime AS created, f.communication_method AS method,
@@ -64,6 +64,9 @@ WHERE f.create_datetime > $$transaction_time - interval '7 days'
         'intensives_msk_site', 'intensives_spb_site', 'amk_site', 'intensives_site', 'labs_site',
         'online_site', 'soft_skills_site', 'all_site')
     OR (f.action=>class_type NOT IN (6, 18, 19) AND f.request_status = 2
+        -- лист ожидания со страницы программы (source «Сайт») не шлём — решение Бэллы 27.10.2026;
+        -- остаётся лист ожидания через Telegram-бота
+        AND f.source = 'Telegram bot'
         AND (SELECT e.user_name FROM public.events AS e
              WHERE e.request->'entity'->>'schema' = 'crm' AND e.request->'entity'->>'name' = 'actions_for_contacts'
                AND (e.details->>'id')::int = f.id
