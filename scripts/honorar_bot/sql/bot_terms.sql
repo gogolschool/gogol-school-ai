@@ -82,7 +82,8 @@ as $$
   crl as (
     select string_agg(
              replace(replace(replace(cr.ct_name, '&', '&amp;'), '<', '&lt;'), '>', '&gt;') || ' — '
-             || case when (select count(distinct x) from unnest(array[cr.r1, cr.r2, cr.r3, cr.r4]) x where x > 0) = 1
+             -- одно число - только если все четыре состава равны; иначе по составам (нулевой состав calc оплатит 0, его не показываем)
+             || case when cr.r1 = cr.r2 and cr.r2 = cr.r3 and cr.r3 = cr.r4
                      then (select f from (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', ' ')
                                                       else translate(to_char(x, 'FM999,999,999,990.00'), ',.', ' ,') end as f
                                             from (select max(y) as x from unnest(array[cr.r1, cr.r2, cr.r3, cr.r4]) y where y > 0) q) q2)
