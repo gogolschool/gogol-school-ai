@@ -37,7 +37,7 @@ SELECT f.id AS id, f.contact AS contact, f.create_datetime AS created,
   (SELECT min(w.data) FROM base.communication_ways AS w WHERE w.contact = f.contact AND w.type = 'Телефон') AS phone
 FROM crm.actions_for_contacts AS f
 LEFT JOIN base.people AS p ON p.id = f.contact
-WHERE f.create_datetime > $$transaction_time - interval '%d days'
+WHERE f.create_datetime > $$transaction_time - interval '{days} days'
   AND (f.action=>name_for_payments IN ('acting_labs_site', 'plastic_labs_site', 'cinema_labs_site',
         'intensives_msk_site', 'intensives_spb_site', 'amk_site', 'intensives_site', 'labs_site',
         'online_site', 'soft_skills_site', 'all_site')
@@ -47,7 +47,7 @@ WHERE f.create_datetime > $$transaction_time - interval '%d days'
                AND (e.details->>'id')::int = f.id
              ORDER BY e.timestamp ASC LIMIT 1) = 'api@gogol.school'))
 ORDER BY f.create_datetime, f.id
-""" % WINDOW_DAYS
+"""
 
 
 # ---------- чистые функции ----------
@@ -139,8 +139,8 @@ def ozma_update(rows):
 
 # ---------- исполнитель ----------
 
-def run(dry=False, leads=None, fetch=None, write=None, only=None):
-    leads = sln.ozma_rows(LEADS_QUERY) if leads is None else leads
+def run(dry=False, leads=None, fetch=None, write=None, only=None, days=WINDOW_DAYS):
+    leads = sln.ozma_rows(LEADS_QUERY.replace("{days}", str(int(days)))) if leads is None else leads
     fetch, write = fetch or tg_messages, write or ozma_update
     state = sln.load_json(STATE_FILE) or {}
     todo, log = [], []
@@ -185,9 +185,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--only", type=int, nargs="*", help="только эти id заявок")
+    ap.add_argument("--days", type=int, default=WINDOW_DAYS, help="окно в днях (бэкфилл)")
     a = ap.parse_args(argv)
     try:
-        log = run(dry=a.dry_run, only=set(a.only) if a.only else None)
+        log = run(dry=a.dry_run, only=set(a.only) if a.only else None, days=a.days)
     except Exception as e:
         traceback.print_exc()
         # прогон раз в сутки — алертим сразу (свой fails.json не нужен, у уведомлялки он сбрасывается)
