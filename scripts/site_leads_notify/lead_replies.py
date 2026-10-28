@@ -58,6 +58,7 @@ LEADS_QUERY = """
 SELECT f.id AS id, f.contact AS contact, f.create_datetime AS created,
   f.lead_got_reply AS got_reply, f.lead_contact_channel AS channel, p.telegram_id AS tg_id,
   f.lead_questions AS questions, f.lead_outcome AS outcome, f.action AS product, f.request_status AS status,
+  f.action=>name_for_payments AS nfp,
   (SELECT min(w.data) FROM base.communication_ways AS w WHERE w.contact = f.contact AND w.type = 'Telegram') AS tg,
   (SELECT min(w.data) FROM base.communication_ways AS w WHERE w.contact = f.contact AND w.type = 'Телефон') AS phone
 FROM crm.actions_for_contacts AS f
@@ -239,7 +240,8 @@ def ozma_update(rows):
 
 # ---------- исполнитель ----------
 
-def run(dry=False, leads=None, fetch=None, write=None, only=None, days=WINDOW_DAYS, summarizer=None):
+def run(dry=False, leads=None, fetch=None, write=None, only=None, days=WINDOW_DAYS, summarizer=None,
+        forms_only=False):
     leads = sln.ozma_rows(LEADS_QUERY.replace("{days}", str(int(days)))) if leads is None else leads
     fetch, write = fetch or tg_messages, write or ozma_update
     summarizer = summarizer or summarize
@@ -250,6 +252,8 @@ def run(dry=False, leads=None, fetch=None, write=None, only=None, days=WINDOW_DA
     for lead in leads:
         if only and lead["id"] not in only:
             continue
+        if forms_only and not sln._s(lead.get("nfp")).endswith("_site"):
+            continue   # только «Оставить заявку», без листа ожидания
         rid = str(lead["id"])
         stats["проверено"] += 1
         msgs = None
@@ -306,9 +310,10 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--only", type=int, nargs="*", help="только эти id заявок")
     ap.add_argument("--days", type=int, default=WINDOW_DAYS, help="окно в днях (бэкфилл)")
+    ap.add_argument("--forms-only", action="store_true", help="только «Оставить заявку», без листа ожидания")
     a = ap.parse_args(argv)
     try:
-        log = run(dry=a.dry_run, only=set(a.only) if a.only else None, days=a.days)
+        log = run(dry=a.dry_run, only=set(a.only) if a.only else None, days=a.days, forms_only=a.forms_only)
     except Exception as e:
         traceback.print_exc()
         # прогон раз в сутки — алертим сразу (свой fails.json не нужен, у уведомлялки он сбрасывается)
