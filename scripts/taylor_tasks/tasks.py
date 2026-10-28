@@ -351,35 +351,32 @@ def digest_text(items, today, board=None, full=False):
     blocks = [("🔴 Просрочено", overdue, "было до "), ("📌 Сегодня", today_l, None),
               ("🗓 Ближайшие %d дня" % SOON_DAYS, soon, "")]
     if full:
-        blocks += [("Дальше", later, ""), ("Без срока", nodate, None)]
+        blocks.append(("Дальше", later, ""))
+    blocks.append(("⚪ Без срока", nodate, None))   # и в утренней сводке (просьба Бэллы 28.10)
     numbered, lines, n = [], ["Твои задачи ✨" if full else "Доброе утро ✨"], 0
     for head, lst, pref in blocks:
-        if not lst:
+        if not lst or n >= FULL_LIST_MAX:
             continue
         lines.append("")
         lines.append("<b>%s</b>" % head)
         for it in lst:
-            if full and n >= FULL_LIST_MAX:
+            if n >= FULL_LIST_MAX:
                 break
             n += 1
             numbered.append(it)
             tail = "" if pref is None else " — " + pref + fmt_date(it["deadline"])
             lines.append("%d. %s%s" % (n, _link(it), tail))
+    shown = sum(len(lst) for _, lst, _ in blocks)
     if not numbered:
-        lines = ["Открытых задач нет ✨" if full else
-                 "На сегодня задач со сроком нет ✨ Без срока: %d" % len(nodate)]
-    elif not full:
-        rest = []
-        if later:
-            rest.append("позже: %d" % len(later))
-        if nodate:
-            rest.append("без срока: %d" % len(nodate))
-        if rest:
+        lines = ["Открытых задач нет ✨" if full or not later else
+                 "На ближайшие дни задач нет ✨ Позже по срокам: %d — «что у меня» покажет все" % len(later)]
+    else:
+        if shown > n:
             lines.append("")
-            lines.append("Ещё " + ", ".join(rest) + " — «что у меня» покажет все")
-    elif len(items) > n:
-        lines.append("")
-        lines.append("…и ещё %d — на доске" % (len(items) - n))
+            lines.append("…и ещё %d — на доске" % (shown - n))
+        if not full and later:
+            lines.append("")
+            lines.append("Ещё позже по срокам: %d — «что у меня» покажет все" % len(later))
     if numbered:
         lines.append("")
         lines.append("Ответь на это сообщение, чтобы поправить: «2 готово», «1 срок на пятницу».")

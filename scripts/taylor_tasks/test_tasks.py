@@ -195,18 +195,36 @@ def items_for_digest():
 
 def test_digest_blocks_and_numbering():
     text, numbered = tasks.digest_text(items_for_digest(), TODAY, board="3f8612c7-62af-8041")
-    assert [i["id"] for i in numbered] == ["o", "t", "s"]
+    assert [i["id"] for i in numbered] == ["o", "t", "s", "n"]
     assert "🔴 Просрочено" in text and "1. " in text and "было до пн 12.10" in text
     assert "2. " in text and "Сегодняшняя</a>\n" in text
     assert "3. " in text and "сб 17.10" in text
-    assert "Ещё позже: 1, без срока: 1" in text
+    assert "⚪ Без срока" in text and "4. " in text
+    assert "Потом" not in text
+    assert "Ещё позже по срокам: 1" in text
     assert "https://www.notion.so/3f8612c762af8041" in text
 
 
-def test_digest_empty_blocks_hidden():
+def test_digest_only_nodate_shown():
     text, numbered = tasks.digest_text([{"id": "n", "url": "", "title": "Б", "deadline": None}], TODAY)
+    assert [i["id"] for i in numbered] == ["n"]
+    assert "⚪ Без срока" in text and "1. Б" in text and "🔴" not in text
+
+
+def test_digest_only_later():
+    text, numbered = tasks.digest_text([{"id": "l", "url": "", "title": "П", "deadline": "2026-11-20"}], TODAY)
     assert numbered == []
-    assert text == "На сегодня задач со сроком нет ✨ Без срока: 1"
+    assert text == "На ближайшие дни задач нет ✨ Позже по срокам: 1 — «что у меня» покажет все"
+
+
+def test_digest_morning_empty():
+    assert tasks.digest_text([], TODAY)[0] == "Открытых задач нет ✨"
+
+
+def test_digest_cap():
+    many = [{"id": str(i), "url": "", "title": "Т%d" % i, "deadline": None} for i in range(tasks.FULL_LIST_MAX + 3)]
+    text, numbered = tasks.digest_text(many, TODAY)
+    assert len(numbered) == tasks.FULL_LIST_MAX and "…и ещё 3 — на доске" in text
 
 
 def test_digest_full_lists_everything():
