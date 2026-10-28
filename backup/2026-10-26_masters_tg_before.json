@@ -1,0 +1,403 @@
+{
+ "note": "base.people telegram_id/telegram_nick до внесения из чата с Арамом, 26.10.2026; у всех было null",
+ "before": [
+  {
+   "id": 28,
+   "name": "Ромашко Илья",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 33,
+   "name": "Шуйский Александр",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 11362,
+   "name": "Вавилина Виктория (мастер)",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 12,
+   "name": "Белых Никита",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 20,
+   "name": "Карабань Сергей",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 31,
+   "name": "Тимошенко Ольга",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 29,
+   "name": "Старцев Евгений",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 27,
+   "name": "Петров Никита",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 11058,
+   "name": "Лашкевич Мирослав",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 10761,
+   "name": "Повтарь Полина",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 2403,
+   "name": "Миххалёв Андрей",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 6860,
+   "name": "Шуйская Светлана",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 8302,
+   "name": "Шадрин Сергей",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 8353,
+   "name": "Сучкова Александра (мастер)",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 8354,
+   "name": "Северин Дмитрий",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 18747,
+   "name": "Ворохобко Дарья",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 17603,
+   "name": "Казанский Лев",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 9252,
+   "name": "Жарова Полина",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 24,
+   "name": "Любимов Алексей",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 20365,
+   "name": "Гусакова Екатерина (мастер)",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 10843,
+   "name": "Мещеряков Михаил",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 12318,
+   "name": "Мельникова Татьяна",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 11016,
+   "name": "Клоков Артём",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 17532,
+   "name": "Лапин Степан",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 10411,
+   "name": "Катышева Анжелика",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 12229,
+   "name": "Добранская Анна",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 9251,
+   "name": "Великородная Анастасия",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 22,
+   "name": "Кудренко Георгий",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 8468,
+   "name": "Мартынов Алексей",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 30,
+   "name": "Рубинштейн Алена",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 9295,
+   "name": "Никитина Алена",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 14927,
+   "name": "Пушкин Вадим",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 12271,
+   "name": "Арутюнян Екатерина (Катерина Панасюк)",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 25,
+   "name": "Нарутто Алексей Геннадьевич",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 9315,
+   "name": "Золотовицкий Александр",
+   "telegram_id": null,
+   "telegram_nick": null
+  },
+  {
+   "id": 13457,
+   "name": "Гвасалия Алина Олеговна",
+   "telegram_id": null,
+   "telegram_nick": null
+  }
+ ],
+ "planned": [
+  {
+   "id": 28,
+   "telegram_id": "405137841",
+   "telegram_nick": "@IlyaRomashko"
+  },
+  {
+   "id": 33,
+   "telegram_id": "417110362",
+   "telegram_nick": "@Aleksandr_Shuyskiy"
+  },
+  {
+   "id": 11362,
+   "telegram_id": "587544",
+   "telegram_nick": "@VictoriaVavilina"
+  },
+  {
+   "id": 12,
+   "telegram_id": "318472140",
+   "telegram_nick": "@NikitaBelykh"
+  },
+  {
+   "id": 20,
+   "telegram_id": "200120380",
+   "telegram_nick": "@sergey_karaban"
+  },
+  {
+   "id": 31,
+   "telegram_id": "407448277",
+   "telegram_nick": "@TimoshenkoOlga"
+  },
+  {
+   "id": 29,
+   "telegram_id": "729089754",
+   "telegram_nick": "@EvgenyStartsev"
+  },
+  {
+   "id": 27,
+   "telegram_id": "412489345",
+   "telegram_nick": "@nixpetrof"
+  },
+  {
+   "id": 11058,
+   "telegram_id": "5084178893",
+   "telegram_nick": "@truemiroslav"
+  },
+  {
+   "id": 10761,
+   "telegram_id": "568110742",
+   "telegram_nick": "@PolinaPovtar"
+  },
+  {
+   "id": 2403,
+   "telegram_id": "876361645",
+   "telegram_nick": "@iseendast"
+  },
+  {
+   "id": 6860,
+   "telegram_id": "262293190",
+   "telegram_nick": "@SvetlanaShu"
+  },
+  {
+   "id": 8302,
+   "telegram_id": "149914804",
+   "telegram_nick": "@ssshadrin"
+  },
+  {
+   "id": 8353,
+   "telegram_id": "258008106",
+   "telegram_nick": "@alex_suchkova"
+  },
+  {
+   "id": 8354,
+   "telegram_id": "892131325",
+   "telegram_nick": "@ia_lublu_fobo"
+  },
+  {
+   "id": 18747,
+   "telegram_id": "296992276",
+   "telegram_nick": "@VorokhobkoDaria"
+  },
+  {
+   "id": 17603,
+   "telegram_id": "1049870976",
+   "telegram_nick": "@kazanskii_lev"
+  },
+  {
+   "id": 9252,
+   "telegram_id": "1386032861",
+   "telegram_nick": "@PolinaZha"
+  },
+  {
+   "id": 24,
+   "telegram_id": "78220147",
+   "telegram_nick": "@wallflowercharlie"
+  },
+  {
+   "id": 20365,
+   "telegram_id": "151129597",
+   "telegram_nick": "@hey_gusakova"
+  },
+  {
+   "id": 10843,
+   "telegram_id": "821728212",
+   "telegram_nick": "@swaddrevo"
+  },
+  {
+   "id": 12318,
+   "telegram_id": "291249545",
+   "telegram_nick": "@gravestata"
+  },
+  {
+   "id": 11016,
+   "telegram_id": "538667620",
+   "telegram_nick": "@isan32"
+  },
+  {
+   "id": 17532,
+   "telegram_id": "227373766",
+   "telegram_nick": "@StepanLapin"
+  },
+  {
+   "id": 10411,
+   "telegram_id": "731427098",
+   "telegram_nick": "@angsheva"
+  },
+  {
+   "id": 12229,
+   "telegram_id": "1098551152",
+   "telegram_nick": "@lilyageshar"
+  },
+  {
+   "id": 9251,
+   "telegram_id": "299018988",
+   "telegram_nick": "@VelikorodnayaAV"
+  },
+  {
+   "id": 22,
+   "telegram_id": "202213331",
+   "telegram_nick": "@goshakudrenko"
+  },
+  {
+   "id": 8468,
+   "telegram_id": "358213347",
+   "telegram_nick": "@AK_Martynov"
+  },
+  {
+   "id": 30,
+   "telegram_id": "345158035",
+   "telegram_nick": "@alenarubinshtein"
+  },
+  {
+   "id": 9295,
+   "telegram_id": "298593720",
+   "telegram_nick": "@Alyona_Nikitina_Afina"
+  },
+  {
+   "id": 14927,
+   "telegram_id": "438732038",
+   "telegram_nick": "@bottleofcola"
+  },
+  {
+   "id": 12271,
+   "telegram_id": "993154887",
+   "telegram_nick": "@pan_catherine"
+  },
+  {
+   "id": 25,
+   "telegram_id": "538105542",
+   "telegram_nick": "@Alexey_Rush_in"
+  },
+  {
+   "id": 9315,
+   "telegram_id": "264061763",
+   "telegram_nick": "@kondizioner22"
+  },
+  {
+   "id": 13457,
+   "telegram_id": "352226987",
+   "telegram_nick": "@gvasaliya"
+  }
+ ]
+}
