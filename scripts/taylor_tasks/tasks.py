@@ -453,6 +453,26 @@ def strip_name(text):
     return _NAME.sub("", text or "", count=1).strip()
 
 
+# «Спасибо», «круто», «ок», эмодзи — не задача и не правка: молчим, модель не зовём (просьба Бэллы 28.10).
+# «да»/«нет» сюда НЕ входят — это бывает ответом на переспрос «какую задачу?».
+_CHAT_WORDS = set("""
+спасибо спасибочки спасибки спс пасиб пасибо благодарю благодарочка мерси
+ок окей окс ok okay хорошо ладно принято понятно поняла понял ясно ага угу
+круто круть супер класс классно отлично прекрасно чудесно замечательно здорово шикарно
+топ огонь пушка кайф вау ого ура ура-ура мило умница молодец лучшая лучший ты моя
+большое огромное очень просто вообще прям тебе вам и а ну так всё все уже
+""".split())
+
+
+def is_chitchat(text):
+    t = (text or "").lower().replace("ё", "е")
+    if not t.strip() or re.search(r"\d", t) or len(t) > 60:
+        return False
+    words = re.findall(r"[a-zа-я]+(?:-[a-zа-я]+)?", t)
+    chat = {w.replace("ё", "е") for w in _CHAT_WORDS}
+    return len(words) <= 6 and all(w in chat for w in words)
+
+
 def quick_edit(text):
     """Частые формы без LLM: «готово», «2 готово», «готово 1 и 3», «удали 2»."""
     t = text.strip().lower().rstrip(".!✨ ")
@@ -700,6 +720,8 @@ def process(state, notion_user, text, blocks, now=None, today=None, is_reply=Fal
     today = today or now.date()
     blocks = [b for b in blocks if b and b.get("items")]
     text = strip_name(text) if is_reply else text
+    if is_chitchat(text):
+        return "", None               # «спасибо», «круто» — молчим, без модели и без задач
     q = quick_edit(text) if is_reply and len(blocks) == 1 else None
     if q:
         u = {"edits": [q], "tasks": [], "question": None}
@@ -720,9 +742,7 @@ def process(state, notion_user, text, blocks, now=None, today=None, is_reply=Fal
     if u["question"]:
         parts.append(html.escape(u["question"], quote=False))
     if not parts:
-        if not is_reply:
-            return "", None           # «спасибо», «ок» — молчим
-        parts.append("Не поняла, что сделать. " + html.escape(EDIT_HELP, quote=False))
+        return "", None               # модель не нашла ни задачи, ни правки, ни вопроса — реплика вроде «спасибо»
     return "\n\n".join(parts), items
 
 

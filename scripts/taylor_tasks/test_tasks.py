@@ -327,8 +327,7 @@ def test_apply_rename_and_priority(monkeypatch, fake_notion):
 
 
 @pytest.mark.parametrize("out", ['{"edits": [{"action": "unknown"}]}', "мусор", RuntimeError("x"),
-                                 '{"edits": [{"targets": [1], "action": "deadline", "value": "в среду"}]}',
-                                 '{"edits": [], "tasks": []}'])
+                                 '{"edits": [{"targets": [1], "action": "deadline", "value": "в среду"}]}'])
 def test_apply_unknown_no_writes(monkeypatch, fake_notion, out):
     llm_returns(monkeypatch, out)
     reply, _ = tasks.apply_edit("что-то непонятное", [dict(x) for x in ONE], TODAY)
@@ -485,3 +484,38 @@ def test_remember_keeps_ts_uid_kind_on_update(monkeypatch):
     tasks.remember(state, 42, [{"id": "p", "title": "Новое"}])
     m = state["msgs"]["42"]
     assert (m["ts"], m["uid"], m["kind"], m["items"][0]["title"]) == (ts, 7, "digest", "Новое")
+
+
+# --- «спасибо», «круто» — не задача и не правка ---
+
+@pytest.mark.parametrize("text", ["спасибо", "Круто, спасибо!", "ок", "окей 👍", "супер)))", "🔥🔥",
+                                  "спасибо большое ❤️", "поняла, спасибо", "Ура!", "класс", "ты лучшая"])
+def test_is_chitchat(text):
+    assert tasks.is_chitchat(text)
+
+
+@pytest.mark.parametrize("text", ["да", "нет", "готово", "2 готово", "спасибо, перенеси на среду",
+                                  "купить воду", "круто, а запиши ещё позвонить Лене", "", "ок 3"])
+def test_not_chitchat(text):
+    assert not tasks.is_chitchat(text)
+
+
+@pytest.mark.parametrize("is_reply", [False, True])
+def test_process_chitchat_silent_without_llm(monkeypatch, fake_notion, is_reply):
+    seen = llm_returns(monkeypatch, RuntimeError("модель не должна вызываться"))
+    blocks = [tasks.make_block("A", [dict(x) for x in ONE], mid="5")]
+    assert tasks.process({}, USER, "круто, спасибо!", blocks, now=NOW, is_reply=is_reply) == ("", None)
+    assert seen == [] and fake_notion == []
+
+
+def test_process_llm_down_chitchat_not_a_task(monkeypatch, fake_notion):
+    llm_returns(monkeypatch, RuntimeError("session limit"))
+    assert tasks.process({}, USER, "спасибо", [], now=NOW) == ("", None)
+    assert fake_notion == []
+
+
+def test_process_reply_model_says_nothing_is_silent(monkeypatch, fake_notion):
+    llm_returns(monkeypatch, '{"edits": [], "tasks": [], "question": null}')
+    blocks = [tasks.make_block("A", [dict(x) for x in ONE], mid="5")]
+    assert tasks.process({}, USER, "ты моя спасительница, обожаю", blocks, now=NOW, is_reply=True) == ("", None)
+    assert fake_notion == []
