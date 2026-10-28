@@ -195,3 +195,38 @@ bot_lesson один раз поправлен (состав без числа м
 | Прочее поведение | без изменений | таблицы лабы/курса, категория, налог, «Сейчас у тебя» у Пушкина и Старцева — как до правки | OK |
 
 Поправка к строке свипа выше: мастеров с bot_terms — 36 (было записано 35; у Вавилиной, Гусаковой и Сучковой по два telegram_id).
+
+## Task 5: режим «смотреть как мастер» — Озма, 2026-10-29
+
+Бэкап до правок: `backup/2026-10-28_bot_views_before_as.sql` — ddl функций 29, 30, 31 и query вью 2099–2101 байт в байт (ddl в бэкапе = прежние файлы).
+
+Созданы `public.user_functions`: id 32 `bot_viewers()` (priority 0), id 33 `bot_effective_tg(text,text)` (priority 5), id 34 `bot_masters_list(text)` (priority 10) — `scripts/honorar_bot/sql/bot_viewer.sql`.
+Изменены: id 29 `bot_month` signature `(text)` → `(text,text)`, id 30 `bot_lesson` `(text,integer)` → `(text,integer,text)`, id 31 `bot_terms` `(text)` → `(text,text)`; везде `_as text default null`, мастер = `bot_master_id(bot_effective_tg(_tg, _as))`, при просмотре за другого — ключ `viewing_as`.
+Вью: 2099 `bot.month` `{ $tg string, $as string null }: SELECT bot_month($tg, $as) …`, 2100 `bot.lesson` `{ $tg string, $lesson int, $as string null }: SELECT bot_lesson($tg, $lesson, $as) …`, 2101 `bot.terms` `{ $tg string, $as string null }: SELECT bot_terms($tg, $as) …`; создана 2102 `bot.masters` `{ $tg string }: SELECT bot_masters_list($tg) AS data FROM (VALUES (1)) AS t(x)`.
+Запись — POST /api/transaction из файла, по одному объекту, после каждого md5(ddl) = кусок файла (29 cbbf6e92…, 30 5d0f0ff8…, 31 13fdb6bb…, 32 a6abb3e7…, 33 f5899fa5…, 34 e3de7b96…).
+
+Ловушка: при смене signature Озма старую версию функции НЕ удаляет. Первая попытка обновить 29 откатилась целиком: валидация вью bot.month дала `42725: function bot_month(text) is not unique`. Поэтому ddl 29/30/31 начинается с `drop function if exists public.<имя>(<старые аргументы>);` — после этого версия у каждой функции одна (вызов с одним аргументом не неоднозначен), повторный запуск ddl безвреден.
+
+| Проверка | Ожидаемое | Факт | |
+|---|---|---|---|
+| bot_effective_tg('197654998', '438732038') | '438732038' | '438732038' | OK |
+| bot_effective_tg('438732038', '262293190') | '438732038' | '438732038' | OK |
+| bot_effective_tg('197654998', NULL) | '197654998' | '197654998' | OK |
+| … ('197654998', ''), ('258008106', '438732038'), (NULL, '438732038') | '197654998', '438732038', NULL | так же | OK |
+| bot_month('197654998', '438732038') | = bot_month('438732038') + viewing_as «Пушкин Вадим» | без ключа viewing_as jsonb равен целиком (text, badge, buttons); viewing_as «Пушкин Вадим» | OK |
+| bot_month('438732038', '262293190') | = bot_month('438732038'), без viewing_as | равен, ключа нет | OK |
+| bot_month('197654998', '1') / bot_month('197654998', NULL) | found: false (не мастер, сама Бэлла не мастер) | {"found": false} оба | OK |
+| bot_lesson('197654998', 12198, '438732038') | = bot_lesson('438732038', 12198) + viewing_as | равен, «Пушкин Вадим» | OK |
+| bot_lesson('438732038', 12129, '262293190') | подмена игнорируется: «Это занятие не из твоих» | {"found": false, "text": "Это занятие не из твоих"}, без viewing_as | OK |
+| bot_lesson('197654998', 12198, '262293190') | чужое для Шуйской занятие | found: false + viewing_as «Шуйская Светлана» (пометка просмотра есть и на отказе) | OK |
+| bot_terms('197654998', '438732038') / ('258008106', '729089754') / ('438732038', '729089754') | как у мастера + viewing_as / подмена игнорируется | равны, «Пушкин Вадим» / «Старцев Евгений» / = bot_terms('438732038') без ключа | OK |
+| bot_masters_list('197654998') | 36 кнопок, по фамилии, «Фамилия Имя» | found: true, 36 кнопок, 36 разных tg, Арутюнян Екатерина … Шуйский Александр; {"label": "Пушкин Вадим", "tg": "438732038"} | OK |
+| bot_masters_list('258008106') | как у Бэллы | тот же jsonb | OK |
+| Сучкова (tg 258008106 и у офисной 11061) | одна кнопка, карточка мастера | одна «Сучкова Александра» | OK |
+| bot_masters_list('438732038'), NULL, '', '214570102' | {"found": false} | {"found": false} все | OK |
+| Свип просмотра: 36 мастеров × 2 просматривающих × bot_month / bot_terms | без viewing_as = вызов самого мастера; viewing_as = подпись кнопки (у Саши за себя — ключа нет) | 144 пары, расхождений 0 | OK |
+| Свип bot_lesson просмотра: до 3 кнопок месяца у каждого мастера | то же | 51 пара, расхождений 0 | OK |
+| Старые вызовы без $as (снимок до правок vs после) | прежний результат | 40 tg (36 мастеров + '1', '214570102', '197654998', ''): bot_month 40/40, bot_terms 40/40, bot_lesson 173/173 (все кнопки месяца + чужое 12129) — равны jsonb целиком, viewing_as нигде нет; сверено и после каждой отдельной правки | OK |
+| Вью без as / с as / as: null | bot.month {tg: '438732038'} = снимку; {tg: '197654998', as: '438732038'} + viewing_as; {tg: '438732038', as: '262293190'} = своё | так же для bot.month, bot.lesson (12198), bot.terms (729089754) | OK |
+| bot.masters {tg: '197654998'} / {tg: '438732038'} | 36 кнопок / found: false | так же | OK |
+| bot.whoami {tg: '262293190'} | не тронута | found: true, 6860 | OK |

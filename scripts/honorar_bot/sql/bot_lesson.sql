@@ -1,4 +1,9 @@
-create or replace function public.bot_lesson(_tg text, _lesson integer)
+-- ddl bot_lesson начинается с drop старой версии (text, integer): при смене signature Озма старую не удаляет, а с двумя
+-- версиями старый вызов неоднозначен (42725 not unique). Повторный запуск ddl безвреден.
+-- _as - режим «смотреть как мастер» (см. bot_viewer.sql): мастер = bot_effective_tg(_tg, _as); при просмотре
+-- за другого в ответ добавляется viewing_as = «Фамилия Имя» мастера, текст тот же, что видит он.
+drop function if exists public.bot_lesson(text, integer);
+create or replace function public.bot_lesson(_tg text, _lesson integer, _as text default null)
 returns jsonb
 language sql
 stable
@@ -11,8 +16,9 @@ as $$
   -- чья отметка пересекается с частью больше минуты; их деньги не показываются.
   -- Смена открыта - арифметика «× 0 ч = 0 ₽» убирается, остаётся «идёт — сумма появится после отметки ухода».
   -- Повышенная - одна строка в конце: по платным на день занятия и порогу из hrm.b2c_rate_rules (только лаба/интенсив по правилам).
+  -- _as - «смотреть как мастер»: мастер по bot_effective_tg(_tg, _as); смотрят за другого - плюс viewing_as (ФИО).
   with m as (
-    select public.bot_master_id(_tg) as id, (now() at time zone 'Europe/Moscow')::date as today
+    select public.bot_master_id(public.bot_effective_tg(_tg, _as)) as id, (now() at time zone 'Europe/Moscow')::date as today
   ),
   ls as materialized (
     select x.v
@@ -189,4 +195,8 @@ as $$
   select coalesce(
     (select jsonb_build_object('found', true, 'text', txt.text) from txt),
     jsonb_build_object('found', false, 'text', 'Это занятие не из твоих'))
+    || coalesce((select jsonb_build_object('viewing_as', concat_ws(' ', nullif(trim(c.people__last_name), ''),
+                                                              nullif(trim(c.people__first_name), '')))
+                 from m join base.contacts c on c.id = m.id
+                 where public.bot_effective_tg(_tg, _as) is distinct from _tg), '{}'::jsonb)
 $$;

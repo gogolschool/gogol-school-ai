@@ -1,4 +1,9 @@
-create or replace function public.bot_terms(_tg text)
+-- ddl bot_terms начинается с drop старой версии (text): при смене signature Озма старую не удаляет, а с двумя
+-- версиями старый вызов неоднозначен (42725 not unique). Повторный запуск ddl безвреден.
+-- _as - режим «смотреть как мастер» (см. bot_viewer.sql): мастер = bot_effective_tg(_tg, _as); при просмотре
+-- за другого в ответ добавляется viewing_as = «Фамилия Имя» мастера, текст тот же, что видит он.
+drop function if exists public.bot_terms(text);
+create or replace function public.bot_terms(_tg text, _as text default null)
 returns jsonb
 language sql
 stable
@@ -15,8 +20,9 @@ as $$
   -- paid_requests_on(продукт, сегодня) >= порога -> по повышенной, иначе по обычной; число платных не показывается.
   -- Особая ставка мастера на таком продукте (special_rate_net) - сумма на руки и причина.
   -- Условие следующей категории - comment категории, если в нём есть слово «категори».
+  -- _as - «смотреть как мастер»: мастер по bot_effective_tg(_tg, _as); смотрят за другого - плюс viewing_as (ФИО).
   with m as (
-    select public.bot_master_id(_tg) as id, (now() at time zone 'Europe/Moscow')::date as today
+    select public.bot_master_id(public.bot_effective_tg(_tg, _as)) as id, (now() at time zone 'Europe/Moscow')::date as today
   ),
   who as (
     select m.id, m.today,
@@ -196,4 +202,8 @@ as $$
   select coalesce(
     (select jsonb_build_object('found', true, 'text', txt.text) from txt),
     jsonb_build_object('found', false))
+    || coalesce((select jsonb_build_object('viewing_as', concat_ws(' ', nullif(trim(c.people__last_name), ''),
+                                                              nullif(trim(c.people__first_name), '')))
+                 from m join base.contacts c on c.id = m.id
+                 where public.bot_effective_tg(_tg, _as) is distinct from _tg), '{}'::jsonb)
 $$;

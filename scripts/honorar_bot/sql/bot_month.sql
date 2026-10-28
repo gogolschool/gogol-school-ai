@@ -1,8 +1,10 @@
 -- ГС Гонорар: экран «Текущий месяц». Бот ничего не пишет в Озму, только select.
--- Хранится в public.user_functions: bot_lessons (id 28, priority 60), bot_month (id 29, priority 70).
+-- Хранится в public.user_functions: bot_lessons (id 28, priority 60), bot_month (id 29, priority 70, signature (text,text)).
+-- bot_month(_tg, _as) - режим «смотреть как мастер»: мастер = bot_effective_tg(_tg, _as) (см. bot_viewer.sql);
+-- при просмотре за другого в ответ добавляется ключ viewing_as = «Фамилия Имя» мастера, текст тот же, что видит он.
 -- Каждая функция ниже совпадает с полем ddl в базе байт в байт.
 -- Вью bot.month (public.user_views id 2099):
---   { $tg string }: SELECT bot_month($tg) AS data FROM (VALUES (1)) AS t(x)
+--   { $tg string, $as string null }: SELECT bot_month($tg, $as) AS data FROM (VALUES (1)) AS t(x)
 
 create or replace function public.bot_lessons(_master integer, _month date)
 returns jsonb
@@ -177,7 +179,10 @@ as $$
   from ch
 $$;
 
-create or replace function public.bot_month(_tg text)
+-- ddl bot_month начинается с drop старой версии (text): при смене signature Озма старую не удаляет, а с двумя
+-- версиями вызов bot_month($tg) неоднозначен (42725 not unique). Повторный запуск ddl безвреден.
+drop function if exists public.bot_month(text);
+create or replace function public.bot_month(_tg text, _as text default null)
 returns jsonb
 language sql
 stable
@@ -186,8 +191,9 @@ as $$
   -- Месяц = календарный месяц now() по МСК; занятия - из bot_lessons. Итог N = сумма calc_visit_payout отметок,
   -- налог T = master_tax_on(мастер, сегодня), на руки M = round(N x (1 - T/100)).
   -- Не влезает в 4096 - строки без состава, затем первые занятия и «…и ещё N занятий — выбери в кнопках».
+  -- _as - «смотреть как мастер»: мастер по bot_effective_tg(_tg, _as); смотрят за другого - плюс viewing_as (ФИО).
   with m as (
-    select public.bot_master_id(_tg) as id, (now() at time zone 'Europe/Moscow')::date as today
+    select public.bot_master_id(public.bot_effective_tg(_tg, _as)) as id, (now() at time zone 'Europe/Moscow')::date as today
   ),
   ls as materialized (
     select public.bot_lessons(m.id, m.today) as arr from m where m.id is not null
@@ -319,4 +325,8 @@ as $$
   select coalesce(
     (select jsonb_build_object('found', true, 'text', txt.text, 'badge', txt.badge, 'buttons', txt.buttons) from txt),
     jsonb_build_object('found', false))
+    || coalesce((select jsonb_build_object('viewing_as', concat_ws(' ', nullif(trim(c.people__last_name), ''),
+                                                              nullif(trim(c.people__first_name), '')))
+                 from m join base.contacts c on c.id = m.id
+                 where public.bot_effective_tg(_tg, _as) is distinct from _tg), '{}'::jsonb)
 $$;
