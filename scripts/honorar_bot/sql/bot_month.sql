@@ -285,6 +285,7 @@ as $$
            coalesce(sum(lf.hrs), 0) as h_sum,
            count(*) filter (where lf.chk is not null)::int as badge,
            bool_or(lf.chk is not null and not lf.open_stale) as any_short,
+           bool_or(lf.unpriced) as any_unpriced,
            string_agg(lf.chk, E'\n' order by lf.n) as checks,
            string_agg(lf.line_full, E'\n' order by lf.n) as lines_full,
            string_agg(lf.line_short, E'\n' order by lf.n) as lines_short,
@@ -333,13 +334,14 @@ as $$
              || case when t.tax > 0
                      then 'Начислено ' || t.n_t || E'\u00A0₽ с налогом ' || t.tax_t || E' %\nна руки ≈ ' || t.m_t || E'\u00A0₽'
                      else 'Начислено ' || t.n_t || E'\u00A0₽, налога нет\nна руки ' || t.n_t || E'\u00A0₽' end
-             || ' · ' || t.k || ' ' || t.k_word || ' · ' || t.h_t || ' ч' as head,
+             || ' · ' || t.k || ' ' || t.k_word || ' · ' || t.h_t || ' ч'
+             || case when t.any_unpriced then E'\nБез занятий, оплату за которые ещё не посчитали — они ниже.' else '' end as head,
            -- блоки после списка занятий, каждый начинается с пустой строки
            coalesce(E'\n\n' || nullif(concat_ws(E'\n',
                case when t.rates_t is not null then '✎ ставка поставлена вручную — ' || t.rates_t || E'\u00A0₽/ч' end,
                case when t.any_special then '✎ особая ставка на продукте — не по общим правилам' end), ''), '')
              || coalesce(E'\n\n⚠️ Есть что проверить\n' || t.checks
-                         || case when t.any_short then E'\nТак и было?' else '' end, '')
+                         || case when t.any_short then E'\nЕсли что-то не так — нажми «Нужна помощь».' else '' end, '')
              || E'\n\nВыплата за ' || lower(t.month_name) || ' — до 10.' || t.next_mm as rest
     from t
   ),

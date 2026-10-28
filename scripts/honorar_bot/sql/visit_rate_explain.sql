@@ -14,6 +14,8 @@ as $$
            (vfl."datetime" at time zone 'Europe/Moscow')::date as d,
            vfl.action as lesson_id, les.parent_action as product_id, les.name as lesson_name,
            les.b2b_lesson_kind as kind, les.paid_requests_on_day as paid,
+           (select r.high_rate_threshold from hrm.b2c_rate_rules r
+             where r.start_date <= (vfl."datetime" at time zone 'Europe/Moscow')::date order by r.start_date desc limit 1) as thr,
            prod.class_type, ct.name as ct_name,
            coalesce(mfa.is_stage_producer, false) as is_producer,
            mfa.special_rate_net, mfa.special_reason,
@@ -156,7 +158,7 @@ as $$
                          else ', ' || f.word || ': ' || f.base_t end
                  || case when f.course_mult <> 1 then ' → курс × ' || f.mult_t || ' = ' || f.after_course_t else '' end
                  || case when f.high_extra > 0
-                         then ' → повышенная +' || f.high_t || ' (' || coalesce(f.paid::text, '?') || ' платных) = ' || f.final_t
+                         then ' → повышенная +' || f.high_t || ' (' || coalesce(trunc(f.thr)::text, '25') || '+ платных) = ' || f.final_t
                          else '' end
                  || E'\u00A0₽/ч',
                case when f.tax > 0
