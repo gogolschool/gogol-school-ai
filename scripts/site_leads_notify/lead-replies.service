@@ -1,0 +1,12 @@
+[Unit]
+Description=Вечерняя проверка «Получили ответ» по заявкам с сайта (переписка @gs_corporate)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=agentbot
+WorkingDirectory=/home/agentbot/bots/site-leads-notify
+EnvironmentFile=/home/agentbot/bots/site-leads-notify/.env
+ExecStart=/usr/bin/python3 /home/agentbot/bots/site-leads-notify/lead_replies.py
+TimeoutStartSec=900

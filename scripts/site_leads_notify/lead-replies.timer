@@ -1,0 +1,9 @@
+[Unit]
+Description=lead-replies каждый вечер в 23:15 МСК
+
+[Timer]
+OnCalendar=*-*-* 23:15:00 Europe/Moscow
+Persistent=true
+
+[Install]
+WantedBy=timers.target
