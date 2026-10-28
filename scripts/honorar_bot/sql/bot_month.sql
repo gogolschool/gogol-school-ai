@@ -16,8 +16,11 @@ as $$
   -- Сумма = calc_visit_payout каждой отметки (через visit_rate_explain->sum), часы = coalesce(hours_manually, visit_billed_hours).
   -- check (готовый HTML) - «есть что проверить»: часы < 0,75 x максимума часов коллеги-мастера на том же занятии
   -- (коллеги: role = 'Мастер' или в masters_for_actions продукта, без режиссёров; студенты не считаются),
-  -- или приход без ухода старше 24 ч. Сравнение часов - только если у мастера есть приход (не аккаунтинг без отметки).
+  -- или приход без ухода старше 24 ч. Сравнение часов - только если у мастера есть приход (не аккаунтинг без отметки)
+  -- и в тот же день (МСК) у него нет закрытой отметки на другом занятии встык или внахлёст (± 15 мин) - переход между лабами.
   -- Короткое имя продукта: 'LAB04-2026H2' -> 'LAB04' (латинский код с цифрами до первого '-'), иначе имя целиком, до 40 знаков.
+  -- Роль B2B (b2b_lesson_kind, иначе хвост имени занятия после имени продукта) сохраняется: 'КРОК Мастермайнд (4 из 4) · аккаунтинг';
+  -- не влезает в 40 - укорачивается имя продукта, не роль.
   with b as (
     select date_trunc('month', _month)::date as d1,
            (date_trunc('month', _month) + interval '1 month')::date as d2
@@ -27,7 +30,8 @@ as $$
            v.hours_manually, v.rate_manually,
            coalesce(v."datetime", les.action_datetime) as t0,
            les.parent_action as product_id,
-           coalesce(prod.name, les.name) as pname
+           coalesce(prod.name, les.name) as pname,
+           les.name as lname, prod.name as prod_name, les.b2b_lesson_kind as kind
     from crm.visits_for_lessons v
       join crm.actions les on les.id = v.action
       left join crm.actions prod on prod.id = les.parent_action
@@ -71,8 +75,12 @@ as $$
     select vis.lesson_id,
            min(vis.t0) as t0,
            min(vis.dt) as first_dt,
+           max(vis.dt_end) as last_end,
            min(vis.product_id) as product_id,
            min(vis.pname) as pname,
+           min(vis.lname) as lname,
+           min(vis.prod_name) as prod_name,
+           min(vis.kind) as kind,
            sum(vis.pay) as pay,
            sum(vis.hrs) as hrs,
            bool_or(vis.branch in ('manual', 'special')) as manual,
@@ -109,11 +117,24 @@ as $$
   f as (
     select l.*, comp.composition, coll.max_h,
            (l.t0 at time zone 'Europe/Moscow')::date as d,
-           case when length(s.short) > 40 then left(s.short, 39) || '…' else s.short end as product
+           case when r.role is null
+                then case when length(s.short) > 40 then left(s.short, 39) || '…' else s.short end
+                else case when length(s.short) > 37 - length(r.role)
+                          then left(s.short, greatest(37 - length(r.role), 12) - 1) || '…' else s.short end
+                     || ' · ' || r.role
+           end as product
     from les l
       left join comp on comp.lesson_id = l.lesson_id
       left join coll on coll.lesson_id = l.lesson_id
       cross join lateral (select regexp_replace(l.pname, '^([A-Za-z]+[0-9]+)-.*$', '\1') as short) s
+      cross join lateral (
+        select coalesce(
+                 lower(nullif(trim(l.kind), '')),
+                 case when l.prod_name is not null and length(l.lname) > length(l.prod_name)
+                           and left(l.lname, length(l.prod_name)) = l.prod_name
+                      then nullif(trim(both ' -·' from substr(l.lname, length(l.prod_name) + 1)), '') end
+               ) as role
+      ) r
   ),
   ch as (
     select f.*,
@@ -121,7 +142,15 @@ as $$
              when f.open_stale then
                to_char(f.d, 'DD.MM') || ' ' || replace(replace(replace(f.product, '&', '&amp;'), '<', '&lt;'), '>', '&gt;')
                || ' — отмечен приход в ' || to_char(f.open_dt at time zone 'Europe/Moscow', 'HH24:MI') || ', ухода нет.'
-             when not f.is_open and not f.all_producer and f.first_dt is not null and f.max_h > 0 and f.hrs < 0.75 * f.max_h then
+             when not f.is_open and not f.all_producer and f.first_dt is not null and f.max_h > 0 and f.hrs < 0.75 * f.max_h
+                  and not exists (
+                    select 1 from crm.visits_for_lessons o
+                    where o.contact = _master and o.action <> f.lesson_id
+                      and not coalesce(o.is_skipped, false)
+                      and o."datetime" is not null and o.datetime_end is not null
+                      and (o."datetime" at time zone 'Europe/Moscow')::date = f.d
+                      and o."datetime" <= f.last_end + interval '15 minutes'
+                      and o.datetime_end >= f.first_dt - interval '15 minutes') then
                to_char(f.d, 'DD.MM') || ' ' || replace(replace(replace(f.product, '&', '&amp;'), '<', '&lt;'), '>', '&gt;')
                || ' — отмечено только '
                || replace(rtrim(rtrim(to_char(round(f.hrs, 2), 'FM999999990.00'), '0'), '.'), '.', ',') || ' ч'
