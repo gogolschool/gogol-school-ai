@@ -21,6 +21,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import statistics
 import sys
 import time
@@ -90,7 +91,10 @@ def _s(v):
 
 
 def _dt(iso):
-    return datetime.datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    iso = iso.replace("Z", "+00:00")
+    # Python 3.10 понимает только 3 или 6 знаков долей секунды, а Озма шлёт «.91»
+    iso = re.sub(r"\.(\d{1,6})(?=[+-]|$)", lambda m: "." + m.group(1).ljust(6, "0"), iso)
+    return datetime.datetime.fromisoformat(iso)
 
 
 def esc(v):

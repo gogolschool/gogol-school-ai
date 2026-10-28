@@ -28,6 +28,13 @@ def at(minutes):
 
 
 class Pure(unittest.TestCase):
+    def test_dt_short_fraction(self):
+        # Озма отдаёт доли секунды без хвостовых нулей; Python 3.10 их не парсит
+        want = datetime.datetime(2026, 10, 27, 14, 54, 56, 910000, tzinfo=datetime.timezone.utc)
+        self.assertEqual(s._dt("2026-10-27T14:54:56.91+00:00"), want)
+        self.assertEqual(s._dt("2026-10-27T14:54:56.9Z"), want.replace(microsecond=900000))
+        self.assertEqual(s._dt("2026-10-27T14:54:56Z"), want.replace(microsecond=0))
+
     def test_tg_handle(self):
         self.assertEqual(s.tg_handle("ann"), "@ann")
         self.assertEqual(s.tg_handle("https://t.me/ann"), "@ann")
