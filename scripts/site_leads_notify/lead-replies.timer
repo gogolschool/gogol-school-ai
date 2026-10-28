@@ -1,8 +1,8 @@
 [Unit]
-Description=lead-replies каждый вечер в 23:15 МСК
+Description=lead-replies каждый вечер в 23:45 МСК
 
 [Timer]
-OnCalendar=*-*-* 23:15:00 Europe/Moscow
+OnCalendar=*-*-* 23:45:00 Europe/Moscow
 Persistent=true
 
 [Install]
