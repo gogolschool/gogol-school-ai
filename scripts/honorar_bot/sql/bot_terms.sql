@@ -20,6 +20,9 @@ as $$
   -- paid_requests_on(продукт, сегодня) >= порога -> по повышенной, иначе по обычной; число платных не показывается.
   -- Особая ставка мастера на таком продукте (special_rate_net) - сумма на руки и причина.
   -- Условие следующей категории - comment категории, если в нём есть слово «категори».
+  -- Решения 29.10.2026: у мастера без строки в hrm.b2c_master_categories (на сегодня) таблиц лабы/интенсива/курса нет,
+  -- нет и строки «Категория …» и «по обычной / по повышенной» в «Сейчас у тебя» - только справочник, B2B, особые ставки.
+  -- Направление «Иначе» не показывается ни в справочнике, ни в «Сейчас у тебя».
   -- _as - «смотреть как мастер»: мастер по bot_effective_tg(_tg, _as); смотрят за другого - плюс viewing_as (ФИО).
   with m as (
     select public.bot_master_id(public.bot_effective_tg(_tg, _as)) as id, (now() at time zone 'Europe/Moscow')::date as today
@@ -54,14 +57,14 @@ as $$
   ),
   gf as (
     select g.n, g.word,
-           (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', ' ')
-                        else translate(to_char(x, 'FM999,999,999,990.00'), ',.', ' ,') end || ' ₽'
+           (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', E'\u00A0')
+                        else translate(to_char(x, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end || E'\u00A0₽'
               from (select round(g.lab, 2) as x) q) as lab_t,
-           (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', ' ')
-                        else translate(to_char(x, 'FM999,999,999,990.00'), ',.', ' ,') end || ' ₽'
+           (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', E'\u00A0')
+                        else translate(to_char(x, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end || E'\u00A0₽'
               from (select round(g.lab_high, 2) as x) q) as lab_high_t,
-           (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', ' ')
-                        else translate(to_char(x, 'FM999,999,999,990.00'), ',.', ' ,') end || ' ₽'
+           (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', E'\u00A0')
+                        else translate(to_char(x, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end || E'\u00A0₽'
               from (select round(g.course, 2) as x) q) as course_t
     from g
   ),
@@ -82,7 +85,7 @@ as $$
       join crm.class_type ct on ct.id = r.type
     where coalesce(r.start_date, date '2000-01-01') <= who.today
       and coalesce(r.end_date, date '2100-01-01') >= who.today
-      and ct.name not in ('Лаборатория', 'Интенсив', 'Интенсив YNG', 'Интенсив СПБ', 'Курс', 'B2B')
+      and ct.name not in ('Лаборатория', 'Интенсив', 'Интенсив YNG', 'Интенсив СПБ', 'Курс', 'B2B', 'Иначе')
     order by r.type, coalesce(r.start_date, date '2000-01-01') desc, r.id desc
   ),
   crl as (
@@ -90,15 +93,15 @@ as $$
              replace(replace(replace(cr.ct_name, '&', '&amp;'), '<', '&lt;'), '>', '&gt;') || ' — '
              -- одно число - только если все четыре состава равны; иначе по составам (нулевой состав calc оплатит 0, его не показываем)
              || case when cr.r1 = cr.r2 and cr.r2 = cr.r3 and cr.r3 = cr.r4
-                     then (select f from (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', ' ')
-                                                      else translate(to_char(x, 'FM999,999,999,990.00'), ',.', ' ,') end as f
+                     then (select f from (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', E'\u00A0')
+                                                      else translate(to_char(x, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end as f
                                             from (select max(y) as x from unnest(array[cr.r1, cr.r2, cr.r3, cr.r4]) y where y > 0) q) q2)
                      else array_to_string(array(
-                            select z.word || ' ' || case when z.x = trunc(z.x) then translate(to_char(z.x, 'FM999,999,999,990'), ',', ' ')
-                                                         else translate(to_char(z.x, 'FM999,999,999,990.00'), ',.', ' ,') end
+                            select z.word || ' ' || case when z.x = trunc(z.x) then translate(to_char(z.x, 'FM999,999,999,990'), ',', E'\u00A0')
+                                                         else translate(to_char(z.x, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
                             from (values (1, 'один', cr.r1), (2, 'вдвоём', cr.r2), (3, 'втроём', cr.r3), (4, 'вчетвером', cr.r4)) as z(n, word, x)
                             where z.x > 0 order by z.n), ' · ')
-                end || ' ₽/ч',
+                end || E'\u00A0₽/ч',
              E'\n' order by cr.ct_name) as t
     from cr
     where greatest(cr.r1, cr.r2, cr.r3, cr.r4) > 0
@@ -122,6 +125,9 @@ as $$
       join crm.actions prod on prod.id = mfa.action
       left join crm.class_type ct on ct.id = prod.class_type
     where not coalesce(mfa.is_stage_producer, false)
+      and ct.name is distinct from 'Иначе'
+      -- без категории - только особые ставки (обычная / повышенная относятся к таблице, которой у него нет)
+      and (mfa.special_rate_net is not null or exists (select 1 from cat))
       and (ct.name in ('Лаборатория', 'Интенсив', 'Интенсив YNG', 'Интенсив СПБ') or mfa.special_rate_net is not null)
       and exists (select 1 from crm.actions l where l.parent_action = prod.id
                     and (l.action_datetime at time zone 'Europe/Moscow')::date >= date_trunc('month', who.today)::date)
@@ -134,10 +140,10 @@ as $$
              || ' — '
              || case when cur.special_rate_net is not null
                      then 'особая ставка '
-                          || (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', ' ')
-                                          else translate(to_char(x, 'FM999,999,999,990.00'), ',.', ' ,') end
+                          || (select case when x = trunc(x) then translate(to_char(x, 'FM999,999,999,990'), ',', E'\u00A0')
+                                          else translate(to_char(x, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
                                 from (select round(cur.special_rate_net, 2) as x) q)
-                          || ' ₽/ч на руки'
+                          || E'\u00A0₽/ч на руки'
                           || coalesce(': ' || replace(replace(replace(nullif(trim(cur.special_reason), ''),
                                                 '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), '')
                      when cur.paid >= (select rules.high_rate_threshold from rules)
@@ -152,8 +158,16 @@ as $$
            coalesce((select cat.category from cat), 4) as category,
            (select cat.category from cat) is null as no_cat,
            (select cat.comment from cat) as cat_comment,
-           greatest((select cat.start_date from cat), (select amt.start_date from amt), (select rules.start_date from rules)) as since,
-           replace(rtrim(rtrim(to_char(who.tax, 'FM999999990.00'), '0'), '.'), '.', ',') as tax_t
+           case when exists (select 1 from cat)
+                then greatest((select cat.start_date from cat), (select amt.start_date from amt), (select rules.start_date from rules))
+           end as since,
+           case when who.we = 'ИП' then 'ИП, '
+                when who.we in ('Cамозанятый', 'Самозанятый') then 'самозанятый, '
+                else '' end
+             || case when who.tax > 0
+                     then 'налог ' || replace(rtrim(rtrim(to_char(who.tax, 'FM999999990.00'), '0'), '.'), '.', ',')
+                          || ' % — школа начисляет его сверху'
+                     else 'налога нет' end as status_t
     from who
   ),
   t as (
@@ -164,20 +178,15 @@ as $$
                               [extract(month from p.since)::int]
                          || ' ' || extract(year from p.since)::int, '')
              || '</b>' || E'\n'
-             || 'Категория ' || p.category || case when p.no_cat then ' (пока не назначена)' else '' end
-             || ' · '
-             || case when p.we = 'ИП' then 'ИП, '
-                     when p.we in ('Cамозанятый', 'Самозанятый') then 'самозанятый, '
-                     else '' end
-             || case when p.tax > 0 then 'налог ' || p.tax_t || ' % — школа начисляет его сверху'
-                     else 'налога нет' end
-             || E'\n' || 'Ниже суммы на руки за одно занятие' as head,
+             || case when p.no_cat then upper(left(p.status_t, 1)) || substr(p.status_t, 2)
+                     else 'Категория ' || p.category || ' · ' || p.status_t
+                          || E'\n' || 'Ниже суммы на руки за одно занятие' end as head,
            concat_ws(E'\n\n',
-             case when grid.lab_table is not null
+             case when grid.lab_table is not null and not p.no_cat
                   then 'ЛАБА И ИНТЕНСИВ · 4 часа' || E'\n' || grid.lab_table end,
-             case when grid.course_line is not null
+             case when grid.course_line is not null and not p.no_cat
                   then 'КУРС · 3 часа · повышенной нет' || E'\n' || grid.course_line end,
-             case when grid.lab_table is not null
+             case when grid.lab_table is not null and not p.no_cat
                   then 'Занятие длиннее или короче — ставка за час × часы. Вчетвером и больше — как втроём.' end,
              case when crl.t is not null or b2b.has
                   then concat_ws(E'\n', 'ДРУГИЕ ЗАНЯТИЯ · за час, с налогом (к выплате)', crl.t,
@@ -193,7 +202,7 @@ as $$
       cross join b2b
   ),
   txt as (
-    select case when length(t.head || E'\n\n' || t.body) <= 4096 then t.head || E'\n\n' || t.body
+    select case when length(t.head || E'\n\n' || t.body) <= 4096 then concat_ws(E'\n\n', t.head, nullif(t.body, ''))
                 else substr(t.head || E'\n\n' || t.body, 1,
                             4090 - strpos(reverse(substr(t.head || E'\n\n' || t.body, 1, 4090)), E'\n')) || E'\n…'
            end as text

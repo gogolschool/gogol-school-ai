@@ -7,7 +7,7 @@ as $$
   -- Только чтение. Своей формулы денег нет: sum = calc_visit_payout, hours - как в calc_visit_payout,
   -- rate = sum / hours. Строки - пояснение к этой сумме; части B2C-ставки берутся из b2c_visit_rate_info.
   -- Ветки в порядке calc_visit_payout: producer -> b2b -> manual -> special -> b2c_rules -> catalog.
-  -- Деньги: 1 750 / 7 475,50; часы: 2 / 4,5 / 2,75; состав: один / вдвоём / втроём / вчетвером.
+  -- Деньги: 1 750 / 7 475,50, разряды и перед ₽ - неразрывный пробел (U+00A0), чтобы число не переносилось; часы: 2 / 4,5 / 2,75; состав: один / вдвоём / втроём / вчетвером.
   with v as (
     select vfl.id, vfl.contact, vfl.rate_manually, vfl.masters,
            vfl."datetime" as dt, vfl.datetime_end as dt_end, vfl.hours_manually,
@@ -91,38 +91,38 @@ as $$
     from b,
       lateral (
         select
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.base_net as n) q) as base_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.step as n) q) as step_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.base_net - b.step as n) q) as after_step_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select (b.base_net - b.step) * b.course_mult as n) q) as after_course_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select (b.base_net - b.step) * b.course_mult + b.high_extra as n) q) as final_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.net as n) q) as net_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.b2c_rate as n) q) as b2c_rate_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.rate as n) q) as rate_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.rate_manually as n) q) as manual_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.pay as n) q) as pay_t,
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select b.high_extra as n) q) as high_t,
           (select replace(rtrim(rtrim(to_char(n, 'FM999999990.00'), '0'), '.'), '.', ',')
              from (select b.hrs as n) q) as hrs_t,
@@ -137,14 +137,14 @@ as $$
            case f.branch
              when 'producer' then array['Режиссёр — оплачивается отдельно, не почасово']
              when 'b2b' then array['B2B — подробности у аккаунта']
-             when 'manual' then array['Ставка на этом занятии поставлена вручную: ' || f.manual_t || ' ₽/ч × ' || f.hrs_t || ' ч']
+             when 'manual' then array['Ставка на этом занятии поставлена вручную: ' || f.manual_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч']
              when 'special' then array[
                'Особая ставка на продукте'
                  || coalesce(': ' || nullif(f.special_reason, ''), '')
-                 || ' — ' || f.net_t || ' ₽/ч на руки',
+                 || ' — ' || f.net_t || E'\u00A0₽/ч на руки',
                case when f.tax > 0
-                    then '+ налог ' || f.tax_t || ' % → ' || f.b2c_rate_t || ' ₽/ч × ' || f.hrs_t || ' ч = ' || f.pay_t || ' ₽'
-                    else 'без налога: ' || f.b2c_rate_t || ' ₽/ч × ' || f.hrs_t || ' ч = ' || f.pay_t || ' ₽' end]
+                    then '+ налог ' || f.tax_t || ' % → ' || f.b2c_rate_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч = ' || f.pay_t || E'\u00A0₽'
+                    else 'без налога: ' || f.b2c_rate_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч = ' || f.pay_t || E'\u00A0₽' end]
              when 'b2c_rules' then array[
                case when f.excl_n > 0
                     then f.excl_names || case when f.excl_n > 1 then ' в число мастеров не входят' else ' в число мастеров не входит' end
@@ -158,19 +158,19 @@ as $$
                  || case when f.high_extra > 0
                          then ' → повышенная +' || f.high_t || ' (' || coalesce(f.paid::text, '?') || ' платных) = ' || f.final_t
                          else '' end
-                 || ' ₽/ч',
+                 || E'\u00A0₽/ч',
                case when f.tax > 0
-                    then '+ налог ' || f.tax_t || ' % → ' || f.b2c_rate_t || ' ₽/ч × ' || f.hrs_t || ' ч = ' || f.pay_t || ' ₽'
-                    else 'без налога: ' || f.b2c_rate_t || ' ₽/ч × ' || f.hrs_t || ' ч = ' || f.pay_t || ' ₽' end,
+                    then '+ налог ' || f.tax_t || ' % → ' || f.b2c_rate_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч = ' || f.pay_t || E'\u00A0₽'
+                    else 'без налога: ' || f.b2c_rate_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч = ' || f.pay_t || E'\u00A0₽' end,
                -- занятие сегодня, платные ещё не зафиксированы (заполняются ночью); на курс повышенная не действует
                case when f.d = (now() at time zone 'Europe/Moscow')::date and f.paid is null and f.course_mult = 1
                     then 'повышенная определится ночью' end]
              else array[
                case when coalesce(f.pay, 0) = 0 and f.hrs > 0
-                    then coalesce(f.ct_name, 'Занятие') || ' — ставки в справочнике на эту дату нет, поэтому 0 ₽'
+                    then coalesce(f.ct_name, 'Занятие') || E' — ставки в справочнике на эту дату нет, поэтому 0\u00A0₽'
                     else coalesce(f.ct_name, 'Занятие') || ' — твоя ставка из справочника'
                          || coalesce(', ' || f.word, '') || ': '
-                         || coalesce(f.rate_t, '0') || ' ₽/ч × ' || f.hrs_t || ' ч' end]
+                         || coalesce(f.rate_t, '0') || E'\u00A0₽/ч × ' || f.hrs_t || ' ч' end]
            end
            -- смена открыта: приход отмечен, ухода нет (сегодня - идёт; раньше - уход забыли отметить)
            || case when f.branch not in ('producer', 'b2b') and f.dt is not null and f.dt_end is null and f.hours_manually is null
@@ -187,7 +187,9 @@ as $$
     'rate', l.rate,
     'branch', l.branch,
     'lines', to_jsonb(array_remove(l.arr, null)),
-    'masters', case when l.branch in ('producer', 'b2b') then null else l.m_n end
+    'masters', case when l.branch in ('producer', 'b2b') then null else l.m_n end,
+    -- категория мастера не назначена (ставка по категории 4): бот такую смену суммой не показывает (решение 29.10.2026)
+    'unassigned', l.branch = 'b2c_rules' and coalesce(l.info->>'source', '') like 'категория 4 (не назначена)%'
   )
   from l
 $$;

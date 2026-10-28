@@ -16,6 +16,9 @@ as $$
   -- чья отметка пересекается с частью больше минуты; их деньги не показываются.
   -- Смена открыта - арифметика «× 0 ч = 0 ₽» убирается, остаётся «идёт — сумма появится после отметки ухода».
   -- Повышенная - одна строка в конце: по платным на день занятия и порогу из hrm.b2c_rate_rules (только лаба/интенсив по правилам).
+  -- Смена по не назначенной категории (visit_rate_explain->unassigned) - вместо арифметики «Ой, кажется, твою оплату ещё
+  -- не посчитали», в заголовке суммы нет, строки о повышенной нет (решение 29.10.2026). Занятия «Иначе» в bot_lessons не попадают -
+  -- на них ответ «Это занятие не из твоих».
   -- _as - «смотреть как мастер»: мастер по bot_effective_tg(_tg, _as); смотрят за другого - плюс viewing_as (ФИО).
   with m as (
     select public.bot_master_id(public.bot_effective_tg(_tg, _as)) as id, (now() at time zone 'Europe/Moscow')::date as today
@@ -34,7 +37,8 @@ as $$
            (ls.v->>'manual')::boolean as manual,
            (ls.v->>'open')::boolean as is_open,
            (ls.v->>'open_stale')::boolean as open_stale,
-           (ls.v->>'high_pending')::boolean as hp
+           (ls.v->>'high_pending')::boolean as hp,
+           coalesce((ls.v->>'unpriced')::boolean, false) as unpriced
     from ls
   ),
   les as (
@@ -60,6 +64,7 @@ as $$
            row_number() over (order by pv.t0, pv.id) as n,
            coalesce((pv.e->>'hours')::numeric, 0) as hrs,
            pv.e->>'branch' as branch,
+           coalesce((pv.e->>'unassigned')::boolean, false) as unassigned,
            case when (pv.e->>'masters')::int = 1 then 'один'
                 when (pv.e->>'masters')::int = 2 then 'вдвоём'
                 when (pv.e->>'masters')::int = 3 then 'втроём'
@@ -104,7 +109,7 @@ as $$
     from p join pc on pc.n = p.n
   ),
   pb as (
-    select pt.n, pt.branch,
+    select pt.n, pt.branch, pt.unassigned,
            pt.n > 1 and (pt.names is distinct from pt.prev_names or pt.word is distinct from pt.prev_word) as changed,
            concat_ws(' · ',
              case when pt.dt is not null
@@ -116,14 +121,15 @@ as $$
              case when not pt.is_open and pt.hrs > 0
                   then replace(rtrim(rtrim(to_char(round(pt.hrs, 2), 'FM999999990.00'), '0'), '.'), '.', ',') || ' ч' end
            ) as head_raw,
-           array_to_string(array(
+           case when pt.unassigned then 'Ой, кажется, твою оплату ещё не посчитали'
+           else array_to_string(array(
              select case when pt.is_open
-                         then regexp_replace(regexp_replace(t.l, ' × [0-9,]+ ч( = [0-9 ,]+ ₽)?$', ''), ': 0 ₽/ч$', '')
+                         then regexp_replace(regexp_replace(t.l, E' × [0-9,]+ ч( = [0-9\u00A0,]+\u00A0₽)?$', ''), E': 0\u00A0₽/ч$', '')
                          else t.l end
              from jsonb_array_elements_text(pt.e->'lines') with ordinality as t(l, k)
              where t.l <> 'повышенная определится ночью'
              order by t.k
-           ), E'\n') as body_raw
+           ), E'\n') end as body_raw
     from pt,
       lateral (
         select case when pt.n = 1 or pt.prev_names is null
@@ -139,7 +145,7 @@ as $$
   parts as (
     select count(*)::int as k,
            bool_or(pb.changed) as changed,
-           bool_or(pb.branch = 'b2c_rules') as any_rules,
+           bool_or(pb.branch = 'b2c_rules' and not pb.unassigned) as any_rules,
            bool_or(pb.branch = 'manual') as any_manual,
            string_agg(
              concat_ws(E'\n',
@@ -159,12 +165,12 @@ as $$
                      then ' · ' || replace(rtrim(rtrim(to_char(hdr.hrs, 'FM999999990.00'), '0'), '.'), '.', ',') || ' ч'
                      else '' end
              || case when hdr.manual then ' ✎' else '' end
-             || ' — '
-             || case when hdr.open_stale then 'уход не отмечен, сумма после отметки ухода'
-                     when hdr.is_open then 'идёт, сумма после отметки ухода'
-                     else (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
-                             from (select round(hdr.pay, 2) as n) q) || ' ₽' end
+             || case when hdr.open_stale then ' — уход не отмечен, сумма после отметки ухода'
+                     when hdr.is_open then ' — идёт, сумма после отметки ухода'
+                     when hdr.unpriced then ''
+                     else ' — ' || (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
+                             from (select round(hdr.pay, 2) as n) q) || E'\u00A0₽' end
              || '</b>' as title,
            case when parts.k > 1
                 then case when parts.changed then 'Состав менялся, поэтому ' else 'Смена записана отметками подряд — ' end

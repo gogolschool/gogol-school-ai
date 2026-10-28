@@ -23,6 +23,10 @@ as $$
   -- Короткое имя продукта: 'LAB04-2026H2' -> 'LAB04' (латинский код с цифрами до первого '-'), иначе имя целиком, до 40 знаков.
   -- Роль B2B (b2b_lesson_kind, иначе хвост имени занятия после имени продукта) сохраняется: 'КРОК Мастермайнд (4 из 4) · аккаунтинг';
   -- не влезает в 40 - укорачивается имя продукта, не роль.
+  -- Решения Бэллы 29.10.2026: занятия направления «Иначе» (class_type 'Иначе' продукта, иначе самого занятия) в бот не попадают;
+  -- unpriced - на занятии есть смена по категории 4 «не назначена» (visit_rate_explain->unassigned): мастер видит её без суммы,
+  -- в итог месяца она не идёт (sum остаётся = calc_visit_payout). Флаг короткой смены не ставится, если у мастера на том же
+  -- продукте за 4 недели до этого занятия уже была смена, короткая по тому же правилу 0,75 (повторяющийся рисунок = план).
   with b as (
     select date_trunc('month', _month)::date as d1,
            (date_trunc('month', _month) + interval '1 month')::date as d2
@@ -37,9 +41,11 @@ as $$
     from crm.visits_for_lessons v
       join crm.actions les on les.id = v.action
       left join crm.actions prod on prod.id = les.parent_action
+      left join crm.class_type ct on ct.id = coalesce(prod.class_type, les.class_type)
       cross join b
     where v.contact = _master
       and not coalesce(v.is_skipped, false)
+      and ct.name is distinct from 'Иначе'
       and (coalesce(v."datetime", les.action_datetime) at time zone 'Europe/Moscow')::date >= b.d1
       and (coalesce(v."datetime", les.action_datetime) at time zone 'Europe/Moscow')::date < b.d2
   ),
@@ -57,7 +63,8 @@ as $$
                 when (ex.e->>'masters')::int = 3 then 'втроём'
                 when (ex.e->>'masters')::int >= 4 then 'вчетвером' end as word,
            (ex.dt is not null and ex.dt_end is null and ex.hours_manually is null) as is_open,
-           coalesce(ex.e->'lines' @> '["повышенная определится ночью"]'::jsonb, false) as hp
+           coalesce(ex.e->'lines' @> '["повышенная определится ночью"]'::jsonb, false) as hp,
+           coalesce((ex.e->>'unassigned')::boolean, false) as unassigned
     from ex
     where ex.dt is not null or ex.hours_manually is not null or coalesce((ex.e->>'sum')::numeric, 0) <> 0
   ),
@@ -92,7 +99,8 @@ as $$
            bool_or(vis.is_open and vis.dt < now() - interval '24 hours') as open_stale,
            min(vis.dt) filter (where vis.is_open) as open_dt,
            bool_or(vis.hp) as hp,
-           bool_and(vis.branch = 'producer') as all_producer
+           bool_and(vis.branch = 'producer') as all_producer,
+           bool_or(vis.unassigned) as unpriced
     from vis
     group by vis.lesson_id
   ),
@@ -152,7 +160,40 @@ as $$
                       and o."datetime" is not null and o.datetime_end is not null
                       and (o."datetime" at time zone 'Europe/Moscow')::date = f.d
                       and o."datetime" <= f.last_end + interval '15 minutes'
-                      and o.datetime_end >= f.first_dt - interval '15 minutes') then
+                      and o.datetime_end >= f.first_dt - interval '15 minutes')
+                  -- короткая смена на этом же продукте за 4 недели до занятия - рисунок, а не ошибка: не флаг
+                  and not exists (
+                    select 1
+                    from crm.actions pl
+                      cross join lateral (
+                        select sum(coalesce(v3.hours_manually, public.visit_billed_hours(v3.id), 0)) as h,
+                               bool_or(v3."datetime" is not null) as has_in,
+                               bool_and(v3."datetime" is null or v3.datetime_end is not null or v3.hours_manually is not null) as closed
+                        from crm.visits_for_lessons v3
+                        where v3.action = pl.id and v3.contact = _master and not coalesce(v3.is_skipped, false)
+                      ) mh
+                      cross join lateral (
+                        select max(y.h) as max_h
+                        from (
+                          select sum(coalesce(v4.hours_manually, public.visit_billed_hours(v4.id), 0)) as h
+                          from crm.visits_for_lessons v4
+                            join base.contacts p4 on p4.id = v4.contact
+                          where v4.action = pl.id
+                            and v4.contact <> _master
+                            and not coalesce(v4.is_skipped, false)
+                            and (p4.people__role = 'Мастер'
+                                 or exists (select 1 from crm.masters_for_actions m4
+                                            where m4.action = f.product_id and m4.contact = v4.contact))
+                            and not exists (select 1 from crm.masters_for_actions m5
+                                            where m5.action = f.product_id and m5.contact = v4.contact and m5.is_stage_producer)
+                          group by v4.contact
+                        ) y
+                      ) ph
+                    where pl.parent_action = f.product_id
+                      and pl.id <> f.lesson_id
+                      and (pl.action_datetime at time zone 'Europe/Moscow')::date >= f.d - 28
+                      and (pl.action_datetime at time zone 'Europe/Moscow')::date < f.d
+                      and mh.has_in and mh.closed and ph.max_h > 0 and mh.h < 0.75 * ph.max_h) then
                to_char(f.d, 'DD.MM') || ' ' || replace(replace(replace(f.product, '&', '&amp;'), '<', '&lt;'), '>', '&gt;')
                || ' — отмечено только '
                || replace(rtrim(rtrim(to_char(round(f.hrs, 2), 'FM999999990.00'), '0'), '.'), '.', ',') || ' ч'
@@ -174,6 +215,7 @@ as $$
            'open', ch.is_open,
            'open_stale', coalesce(ch.open_stale, false),
            'high_pending', ch.hp,
+           'unpriced', coalesce(ch.unpriced, false),
            'check', ch.chk
          ) order by ch.t0, ch.lesson_id), '[]'::jsonb)
   from ch
@@ -191,6 +233,8 @@ as $$
   -- Месяц = календарный месяц now() по МСК; занятия - из bot_lessons. Итог N = сумма calc_visit_payout отметок,
   -- налог T = master_tax_on(мастер, сегодня), на руки M = round(N x (1 - T/100)).
   -- Не влезает в 4096 - строки без состава, затем первые занятия и «…и ещё N занятий — выбери в кнопках».
+  -- Занятие unpriced (смена по не назначенной категории) - вместо суммы «Ой, кажется, твою оплату ещё не посчитали»,
+  -- в N не входит (в число занятий и часы входит). Выплата - до 10-го числа следующего месяца (решения 29.10.2026).
   -- _as - «смотреть как мастер»: мастер по bot_effective_tg(_tg, _as); смотрят за другого - плюс viewing_as (ФИО).
   with m as (
     select public.bot_master_id(public.bot_effective_tg(_tg, _as)) as id, (now() at time zone 'Europe/Moscow')::date as today
@@ -212,6 +256,7 @@ as $$
            (x.v->>'open')::boolean as is_open,
            (x.v->>'open_stale')::boolean as open_stale,
            (x.v->>'high_pending')::boolean as hp,
+           coalesce((x.v->>'unpriced')::boolean, false) as unpriced,
            x.v->>'check' as chk
     from ls, jsonb_array_elements(ls.arr) with ordinality as x(v, n)
   ),
@@ -228,14 +273,15 @@ as $$
             || ' — '
             || case when l.open_stale then 'уход не отмечен, сумма после отметки ухода'
                     when l.is_open then 'идёт, сумма после отметки ухода'
-                    else (case when l.pay = trunc(l.pay) then translate(to_char(l.pay, 'FM999,999,999,990'), ',', ' ')
-                               else translate(to_char(l.pay, 'FM999,999,999,990.00'), ',.', ' ,') end) || ' ₽' end
-            || case when l.hp then ' · повышенная определится ночью' else '' end as tail
+                    when l.unpriced then 'Ой, кажется, твою оплату ещё не посчитали'
+                    else (case when l.pay = trunc(l.pay) then translate(to_char(l.pay, 'FM999,999,999,990'), ',', E'\u00A0')
+                               else translate(to_char(l.pay, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end) || E'\u00A0₽' end
+            || case when l.hp and not l.unpriced then ' · повышенная определится ночью' else '' end as tail
       ) z
   ),
   tot as (
     select count(*)::int as k,
-           coalesce(sum(lf.pay), 0) as n_sum,
+           coalesce(sum(lf.pay) filter (where not lf.unpriced), 0) as n_sum,
            coalesce(sum(lf.hrs), 0) as h_sum,
            count(*) filter (where lf.chk is not null)::int as badge,
            bool_or(lf.chk is not null and not lf.open_stale) as any_short,
@@ -248,8 +294,8 @@ as $$
     from lf
   ),
   rates as (
-    select string_agg(case when r = trunc(r) then translate(to_char(r, 'FM999,999,999,990'), ',', ' ')
-                           else translate(to_char(r, 'FM999,999,999,990.00'), ',.', ' ,') end, ' / ' order by r) as t
+    select string_agg(case when r = trunc(r) then translate(to_char(r, 'FM999,999,999,990'), ',', E'\u00A0')
+                           else translate(to_char(r, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end, ' / ' order by r) as t
     from (select distinct (e.value)::text::numeric as r
           from lf, jsonb_array_elements(lf.manual_rates) e
           where lf.manual) q
@@ -273,10 +319,10 @@ as $$
     from p,
       lateral (
         select
-          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', ' ')
-                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', ' ,') end
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
              from (select round(p.n_sum, 2) as n) q) as n_t,
-          translate(to_char(round(p.n_sum * (1 - p.tax / 100)), 'FM999,999,999,990'), ',', ' ') as m_t,
+          translate(to_char(round(p.n_sum * (1 - p.tax / 100)), 'FM999,999,999,990'), ',', E'\u00A0') as m_t,
           replace(rtrim(rtrim(to_char(round(p.h_sum, 2), 'FM999999990.00'), '0'), '.'), '.', ',') as h_t,
           replace(rtrim(rtrim(to_char(p.tax, 'FM999999990.00'), '0'), '.'), '.', ',') as tax_t
       ) x
@@ -285,16 +331,16 @@ as $$
     select t.*,
            t.title || E'\n'
              || case when t.tax > 0
-                     then 'Начислено ' || t.n_t || ' ₽ с налогом ' || t.tax_t || E' %\nна руки ≈ ' || t.m_t || ' ₽'
-                     else 'Начислено ' || t.n_t || E' ₽, налога нет\nна руки ' || t.n_t || ' ₽' end
+                     then 'Начислено ' || t.n_t || E'\u00A0₽ с налогом ' || t.tax_t || E' %\nна руки ≈ ' || t.m_t || E'\u00A0₽'
+                     else 'Начислено ' || t.n_t || E'\u00A0₽, налога нет\nна руки ' || t.n_t || E'\u00A0₽' end
              || ' · ' || t.k || ' ' || t.k_word || ' · ' || t.h_t || ' ч' as head,
            -- блоки после списка занятий, каждый начинается с пустой строки
            coalesce(E'\n\n' || nullif(concat_ws(E'\n',
-               case when t.rates_t is not null then '✎ ставка поставлена вручную — ' || t.rates_t || ' ₽/ч' end,
+               case when t.rates_t is not null then '✎ ставка поставлена вручную — ' || t.rates_t || E'\u00A0₽/ч' end,
                case when t.any_special then '✎ особая ставка на продукте — не по общим правилам' end), ''), '')
              || coalesce(E'\n\n⚠️ Есть что проверить\n' || t.checks
                          || case when t.any_short then E'\nТак и было?' else '' end, '')
-             || E'\n\nВыплата за ' || lower(t.month_name) || ' — до 15.' || t.next_mm as rest
+             || E'\n\nВыплата за ' || lower(t.month_name) || ' — до 10.' || t.next_mm as rest
     from t
   ),
   -- сколько первых коротких строк влезает вместе с хвостом «…и ещё N занятий»
