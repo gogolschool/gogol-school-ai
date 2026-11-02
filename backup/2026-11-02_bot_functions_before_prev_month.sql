@@ -363,3 +363,263 @@ as $$
                  from m join base.contacts c on c.id = m.id
                  where public.bot_effective_tg(_tg, _as) is distinct from _tg), '{}'::jsonb)
 $$;
+
+-- ===== Перед fix round 1 (Task 8): user_functions id 35: bot_month_core (integer,date,boolean) priority 65 md5(ddl) 0ba71a6179e0774e1bf22d881ae45e1c
+-- Откат: update ddl и signature (signature была (integer,date,boolean)); версию с четвёртым аргументом убрать drop function public.bot_month_core(integer, date, boolean, date).
+create or replace function public.bot_month_core(_master integer, _month date, _closed boolean)
+returns jsonb
+language sql
+stable
+as $$
+  -- Ядро экранов «Текущий месяц» (_closed = false, _month = сегодня) и «Прошлый месяц» (_closed = true, _month = любой день месяца)
+  -- бота «ГС Гонорар»: готовый Telegram-текст (HTML), бейдж и кнопки занятий. Только чтение. _master null - {"found": false}.
+  -- Занятия - из bot_lessons. Итог N = сумма calc_visit_payout отметок,
+  -- налог T = master_tax_on(мастер, сегодня), на руки M = round(N x (1 - T/100)).
+  -- Не влезает в 4096 - строки без состава, затем первые занятия и «…и ещё N занятий — выбери в кнопках».
+  -- Занятие unpriced (смена по не назначенной категории) - вместо суммы «Ой, кажется, твою оплату ещё не посчитали»,
+  -- в N не входит (в число занятий и часы входит). Выплата - до 10-го числа следующего месяца (решения 29.10.2026).
+  -- Прошлый месяц (решение 02.11.2026, ТЗ «Экран 5»): без налога и блока «Есть что проверить» (badge = 0). К занятиям добавляются
+  -- доп. занятия staffs.masters_additional_lessons месяца (без «Иначе» и нулевых аннулированных) - строкой списка и в итоге, без кнопки.
+  -- Строка выплаты по строкам masters_salary_records месяца без «Иначе» и нулевых, оплачена = payment_date задан и не в будущем:
+  -- P = оплачено, U = не оплачено, D = даты оплат, diff = N - P.
+  --   P = 0 - «Начислено N ₽, выплата до 10.ММ»;
+  --   U <> 0, либо diff > 0 и есть занятие в день последней оплаты или позже - «Выплачено P ₽, остальное — до 10.ММ»;
+  --   иначе - «Выплачено D: P ₽ ✅».
+  -- Фраза о разнице - только после полной выплаты и только если разницу объясняет правка отметки: diff не меньше 1 ₽, не больше
+  -- самого дорогого занятия месяца и не больше 10 % выплаченного, среди строк нет ручных (is_manual: они не из отметок), нет unpriced
+  -- и незакрытых смен.
+  -- Иначе показываем выплаченное без фразы: неверная разница хуже, чем никакой.
+  with m as (
+    select _master as id, _month as today
+  ),
+  ls as materialized (
+    select public.bot_lessons(m.id, m.today) as arr from m where m.id is not null
+  ),
+  l0 as (
+    select x.n as n0,
+           (x.v->>'lesson_id')::int as lesson_id,
+           (x.v->>'date')::date as d,
+           x.v->>'product' as product,
+           replace(replace(replace(x.v->>'product', '&', '&amp;'), '<', '&lt;'), '>', '&gt;') as product_html,
+           (x.v->>'hours')::numeric as hrs,
+           x.v->>'composition' as composition,
+           (x.v->>'sum')::numeric as pay,
+           (x.v->>'manual')::boolean as manual,
+           x.v->'manual_rates' as manual_rates,
+           (x.v->>'open')::boolean as is_open,
+           (x.v->>'open_stale')::boolean as open_stale,
+           (x.v->>'high_pending')::boolean as hp,
+           coalesce((x.v->>'unpriced')::boolean, false) as unpriced,
+           x.v->>'check' as chk
+    from ls, jsonb_array_elements(ls.arr) with ordinality as x(v, n)
+    union all
+    -- доп. занятия: только прошлый месяц
+    select 1000000 + row_number() over (order by a."date", a.id),
+           null::int,
+           (a."date" at time zone 'Europe/Moscow')::date,
+           s.short,
+           replace(replace(replace(s.short, '&', '&amp;'), '<', '&lt;'), '>', '&gt;'),
+           coalesce(a.hours, 0),
+           null::text,
+           a.price,
+           false, '[]'::jsonb, false, false, false, false,
+           null::text
+    from staffs.masters_additional_lessons a
+      left join fin.segments sg on sg.id = a.fin_segment
+      cross join lateral (
+        select case when length(z.nm) > 40 then left(z.nm, 39) || '…' else z.nm end as short
+        from (select coalesce(nullif(trim(a.name), ''), nullif(trim(a.name_for_act), ''), 'Доп. занятие') as nm) z
+      ) s
+    where _closed
+      and a.master = _master
+      and (a."date" at time zone 'Europe/Moscow')::date >= date_trunc('month', _month)::date
+      and (a."date" at time zone 'Europe/Moscow')::date < (date_trunc('month', _month) + interval '1 month')::date
+      and sg.name is distinct from 'Иначе'
+      and coalesce(a.price, 0) <> 0
+  ),
+  l as (
+    select l0.*, row_number() over (order by l0.d, l0.n0) as n
+    from l0
+  ),
+  lf as (
+    select l.*, z.head || coalesce(' · ' || l.composition, '') || z.tail as line_full, z.head || z.tail as line_short
+    from l,
+      lateral (
+        select
+          to_char(l.d, 'DD.MM') || ' ' || l.product_html
+            || case when not l.is_open and l.hrs > 0
+                    then ' · ' || replace(rtrim(rtrim(to_char(l.hrs, 'FM999999990.00'), '0'), '.'), '.', ',') || ' ч'
+                    else '' end as head,
+          case when l.manual then ' ✎' else '' end
+            || ' — '
+            || case when l.open_stale then 'уход не отмечен, сумма после отметки ухода'
+                    when l.is_open then 'идёт, сумма после отметки ухода'
+                    when l.unpriced then 'Ой, кажется, твою оплату ещё не посчитали'
+                    else (case when l.pay = trunc(l.pay) then translate(to_char(l.pay, 'FM999,999,999,990'), ',', E'\u00A0')
+                               else translate(to_char(l.pay, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end) || E'\u00A0₽' end
+            || case when l.hp and not l.unpriced then ' · повышенная определится ночью' else '' end as tail
+      ) z
+  ),
+  tot as (
+    select count(*)::int as k,
+           coalesce(sum(lf.pay) filter (where not lf.unpriced), 0) as n_sum,
+           coalesce(sum(lf.hrs), 0) as h_sum,
+           count(*) filter (where lf.chk is not null)::int as badge,
+           bool_or(lf.chk is not null and not lf.open_stale) as any_short,
+           bool_or(lf.unpriced) as any_unpriced,
+           coalesce(bool_or(lf.is_open), false) as any_open,
+           max(lf.pay) filter (where lf.lesson_id is not null and not lf.unpriced) as max_pay,
+           string_agg(lf.chk, E'\n' order by lf.n) as checks,
+           string_agg(lf.line_full, E'\n' order by lf.n) as lines_full,
+           string_agg(lf.line_short, E'\n' order by lf.n) as lines_short,
+           bool_or(lf.manual and jsonb_array_length(lf.manual_rates) = 0) as any_special,
+           coalesce(jsonb_agg(jsonb_build_object('label', to_char(lf.d, 'DD.MM') || ' ' || lf.product,
+                                                 'lesson_id', lf.lesson_id) order by lf.n)
+                      filter (where lf.lesson_id is not null), '[]'::jsonb) as buttons
+    from lf
+  ),
+  rates as (
+    select string_agg(case when r = trunc(r) then translate(to_char(r, 'FM999,999,999,990'), ',', E'\u00A0')
+                           else translate(to_char(r, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end, ' / ' order by r) as t
+    from (select distinct (e.value)::text::numeric as r
+          from lf, jsonb_array_elements(lf.manual_rates) e
+          where lf.manual) q
+  ),
+  -- выплата за месяц (только прошлый месяц)
+  pay as (
+    select coalesce(sum(r.amount) filter (where r.is_paid), 0) as paid_sum,
+           coalesce(sum(r.amount) filter (where not r.is_paid), 0) as unpaid_sum,
+           array_agg(distinct r.payment_date order by r.payment_date) filter (where r.is_paid) as paid_dates,
+           coalesce(bool_or(r.is_manual), false) as pay_manual
+    from (
+      select sr.amount, sr.payment_date, sr.is_manual,
+             (sr.payment_date is not null and sr.payment_date <= (now() at time zone 'Europe/Moscow')::date) as is_paid
+      from staffs.masters_salary_records sr
+        left join fin.segments sg on sg.id = sr.fin_segment
+      where _closed
+        and sr.master = _master
+        and sr."year" = extract(year from _month)::int
+        and sr."month" = extract(month from _month)::int
+        and sg.name is distinct from 'Иначе'
+        and coalesce(sr.amount, 0) <> 0
+    ) r
+  ),
+  p as (
+    select m.id, m.today, tot.*, rates.t as rates_t, pay.*,
+           coalesce(public.master_tax_on(m.id, m.today), 0) as tax,
+           (array['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'])
+             [extract(month from m.today)::int] as month_name,
+           to_char(date_trunc('month', m.today) + interval '1 month', 'MM') as next_mm
+    from m, tot, rates, pay
+    where m.id is not null
+  ),
+  t as (
+    select p.*,
+           '<b>' || p.month_name || ' ' || to_char(p.today, 'YYYY')
+             || case when _closed then '' else ' · на ' || to_char(p.today, 'DD.MM') end || '</b>' as title,
+           x.n_t, x.m_t, x.h_t, x.tax_t, x.paid_t, x.diff_t, x.accr_t, x.dates_t, y.diff, y.later,
+           case when p.k % 10 = 1 and p.k % 100 <> 11 then 'занятие'
+                when p.k % 10 between 2 and 4 and p.k % 100 not between 12 and 14 then 'занятия'
+                else 'занятий' end as k_word
+    from p,
+      lateral (
+        select round(p.n_sum - p.paid_sum, 2) as diff,
+               -- занятие в день последней оплаты или позже: выплата его ещё не покрывала
+               exists (select 1 from lf
+                       where lf.lesson_id is not null and not lf.unpriced and lf.pay > 0
+                         and lf.d >= p.paid_dates[cardinality(p.paid_dates)]) as later
+      ) y,
+      lateral (
+        select
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
+             from (select round(p.n_sum, 2) as n) q) as n_t,
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
+             from (select round(p.paid_sum, 2) as n) q) as paid_t,
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
+             from (select abs(y.diff) as n) q) as diff_t,
+          (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
+                       else translate(to_char(n, 'FM999,999,999,990.00'), ',.', E'\u00A0,') end
+             from (select round(case when p.n_sum = 0 then p.unpaid_sum else p.n_sum end, 2) as n) q) as accr_t,
+          -- «30.09» или «30.09 и 15.10»
+          (select regexp_replace(string_agg(to_char(e.d, 'DD.MM'), ', ' order by e.d), ', ([0-9.]+)$', ' и \1')
+             from unnest(p.paid_dates) as e(d)) as dates_t,
+          translate(to_char(round(p.n_sum * (1 - p.tax / 100)), 'FM999,999,999,990'), ',', E'\u00A0') as m_t,
+          replace(rtrim(rtrim(to_char(round(p.h_sum, 2), 'FM999999990.00'), '0'), '.'), '.', ',') as h_t,
+          replace(rtrim(rtrim(to_char(p.tax, 'FM999999990.00'), '0'), '.'), '.', ',') as tax_t
+      ) x
+  ),
+  parts as (
+    select t.*,
+           t.title || E'\n'
+             || case
+                  when not _closed then
+                    case when t.tax > 0
+                         then 'Начислено ' || t.n_t || E'\u00A0₽ с налогом ' || t.tax_t || E' %\nна руки ≈ ' || t.m_t || E'\u00A0₽'
+                         else 'Начислено ' || t.n_t || E'\u00A0₽, налога нет\nна руки ' || t.n_t || E'\u00A0₽' end
+                    || ' · ' || t.k || ' ' || t.k_word || ' · ' || t.h_t || ' ч'
+                  when t.paid_sum = 0 then
+                    'Начислено ' || t.accr_t || E'\u00A0₽'
+                    || case when t.n_sum = 0 and t.unpaid_sum = 0 then '' else ', выплата до 10.' || t.next_mm end
+                  when t.unpaid_sum <> 0 or (t.diff >= 1 and t.later) then
+                    'Выплачено ' || t.paid_t || E'\u00A0₽, остальное — до 10.' || t.next_mm
+                  else 'Выплачено ' || t.dates_t || ': ' || t.paid_t || E'\u00A0₽ ✅'
+                end
+             || case when t.any_unpriced then E'\nБез занятий, оплату за которые ещё не посчитали — они ниже.' else '' end as head,
+           -- блоки после списка занятий, каждый начинается с пустой строки
+           coalesce(E'\n\n' || nullif(concat_ws(E'\n',
+               case when t.rates_t is not null then '✎ ставка поставлена вручную — ' || t.rates_t || E'\u00A0₽/ч' end,
+               case when t.any_special then '✎ особая ставка на продукте — не по общим правилам' end), ''), '')
+             || case
+                  when _closed then
+                    case
+                      when t.paid_sum > 0 and t.unpaid_sum = 0 and not t.pay_manual and not coalesce(t.any_unpriced, false)
+                           and not t.any_open and abs(t.diff) >= 1 and abs(t.diff) <= t.max_pay and abs(t.diff) <= 0.1 * t.paid_sum then
+                        case when t.diff < 0
+                             then E'\n\nПо занятиям сейчас ' || t.n_t || E'\u00A0₽ — после выплаты отметку поправили. '
+                                  || 'Разница остаётся за тобой, возвращать ничего не нужно.'
+                             when not t.later
+                             then E'\n\nПосле выплаты отметку поправили — доплатим ' || t.diff_t || E'\u00A0₽ в следующую выплату.'
+                             else '' end
+                      else '' end
+                  else
+                    coalesce(E'\n\n⚠️ Есть что проверить\n' || t.checks
+                             || case when t.any_short then E'\nЕсли что-то не так — нажми «Нужна помощь».' else '' end, '')
+                    || E'\n\nВыплата за ' || lower(t.month_name) || ' — до 10.' || t.next_mm
+                end as rest
+    from t
+  ),
+  -- сколько первых коротких строк влезает вместе с хвостом «…и ещё N занятий»
+  fit as (
+    select max(c.n) as k_fit
+    from (select lf.n, sum(length(lf.line_short) + 1) over (order by lf.n) as cum from lf) c, parts
+    where length(parts.head) + 2 + c.cum + 60 + length(parts.rest) <= 4096
+  ),
+  txt as (
+    select parts.*,
+           case
+             when parts.k = 0 and not _closed then parts.title || E'\nВ этом месяце отметок пока нет.'
+             -- прошлый месяц без занятий: строка выплаты, только если по месяцу есть выплата
+             when parts.k = 0 and parts.paid_sum = 0 and parts.unpaid_sum = 0 then parts.title || E'\nЗанятий в этом месяце не было.'
+             when parts.k = 0 then parts.head
+             when length(parts.head || E'\n\n' || parts.lines_full || parts.rest) <= 4096
+               then parts.head || E'\n\n' || parts.lines_full || parts.rest
+             when length(parts.head || E'\n\n' || parts.lines_short || parts.rest) <= 4096
+               then parts.head || E'\n\n' || parts.lines_short || parts.rest
+             else parts.head || E'\n\n'
+                  || coalesce((select string_agg(lf.line_short, E'\n' order by lf.n) from lf where lf.n <= fit.k_fit) || E'\n', '')
+                  || '…и ещё ' || (parts.k - coalesce(fit.k_fit, 0))
+                  || case when (parts.k - coalesce(fit.k_fit, 0)) % 10 = 1 and (parts.k - coalesce(fit.k_fit, 0)) % 100 <> 11 then ' занятие'
+                          when (parts.k - coalesce(fit.k_fit, 0)) % 10 between 2 and 4
+                               and (parts.k - coalesce(fit.k_fit, 0)) % 100 not between 12 and 14 then ' занятия'
+                          else ' занятий' end
+                  || ' — выбери в кнопках' || parts.rest
+           end as text
+    from parts, fit
+  )
+  select coalesce(
+    (select jsonb_build_object('found', true, 'text', txt.text, 'badge', case when _closed then 0 else txt.badge end, 'buttons', txt.buttons) from txt),
+    jsonb_build_object('found', false))
+$$;

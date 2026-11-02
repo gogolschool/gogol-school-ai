@@ -1,5 +1,5 @@
 -- ГС Гонорар: экран «Текущий месяц». Бот ничего не пишет в Озму, только select.
--- Хранится в public.user_functions: bot_lessons (id 28, priority 60), bot_month_core (priority 65, signature (integer,date,boolean)),
+-- Хранится в public.user_functions: bot_lessons (id 28, priority 60), bot_month_core (priority 65, signature (integer,date,boolean,date)),
 -- bot_month (id 29, priority 70, signature (text,text)). Экран «Прошлый месяц» - bot_prev_month.sql, то же ядро bot_month_core.
 -- bot_month(_tg, _as) - режим «смотреть как мастер»: мастер = bot_effective_tg(_tg, _as) (см. bot_viewer.sql);
 -- при просмотре за другого в ответ добавляется ключ viewing_as = «Фамилия Имя» мастера, текст тот же, что видит он.
@@ -222,7 +222,9 @@ as $$
   from ch
 $$;
 
-create or replace function public.bot_month_core(_master integer, _month date, _closed boolean)
+-- ddl bot_month_core начинается с drop версии с тремя аргументами: с двумя версиями вызов из трёх аргументов неоднозначен.
+drop function if exists public.bot_month_core(integer, date, boolean);
+create or replace function public.bot_month_core(_master integer, _month date, _closed boolean, _today date default null)
 returns jsonb
 language sql
 stable
@@ -234,19 +236,22 @@ as $$
   -- Не влезает в 4096 - строки без состава, затем первые занятия и «…и ещё N занятий — выбери в кнопках».
   -- Занятие unpriced (смена по не назначенной категории) - вместо суммы «Ой, кажется, твою оплату ещё не посчитали»,
   -- в N не входит (в число занятий и часы входит). Выплата - до 10-го числа следующего месяца (решения 29.10.2026).
-  -- Прошлый месяц (решение 02.11.2026, ТЗ «Экран 5»): без налога и блока «Есть что проверить» (badge = 0). К занятиям добавляются
+  -- _today - «на какую дату смотрим», null = сегодня по МСК (нужен только прошлому месяцу и проверкам границы срока).
+  -- Прошлый месяц (решение 02.11.2026, ТЗ «Экран 5»): без налога. К занятиям добавляются
   -- доп. занятия staffs.masters_additional_lessons месяца (без «Иначе» и нулевых аннулированных) - строкой списка и в итоге, без кнопки.
-  -- Строка выплаты по строкам masters_salary_records месяца без «Иначе» и нулевых, оплачена = payment_date задан и не в будущем:
+  -- Срок = 10-е число месяца, следующего за показанным. Блок «Есть что проверить» и badge - по тем же правилам и с тем же текстом,
+  -- что в текущем месяце, но только по срок включительно; позже блока нет, badge = 0. Позже срока вместо «до 10.ММ» - «в работе».
+  -- Строка выплаты по строкам masters_salary_records месяца без «Иначе» и нулевых, оплачена = payment_date задан и не позже _today:
   -- P = оплачено, U = не оплачено, D = даты оплат, diff = N - P.
-  --   P = 0 - «Начислено N ₽, выплата до 10.ММ»;
-  --   U <> 0, либо diff > 0 и есть занятие в день последней оплаты или позже - «Выплачено P ₽, остальное — до 10.ММ»;
-  --   иначе - «Выплачено D: P ₽ ✅».
+  --   P = 0 - «Начислено N ₽, выплата до 10.ММ» (позже срока «выплата в работе»);
+  --   U <> 0, либо diff > 0 и есть занятие в день последней оплаты или позже - «Выплачено P ₽, остальное — до 10.ММ» (позже срока «остальное — в работе»);
+  --   иначе - «Выплачено D: P ₽ ✅»; если занятий больше, чем выплачено (diff >= 1), а фразы о разнице нет - без ✅.
   -- Фраза о разнице - только после полной выплаты и только если разницу объясняет правка отметки: diff не меньше 1 ₽, не больше
-  -- самого дорогого занятия месяца и не больше 10 % выплаченного, среди строк нет ручных (is_manual: они не из отметок), нет unpriced
-  -- и незакрытых смен.
+  -- самого дорогого занятия месяца и не больше 10 % выплаченного, среди строк нет ручных (is_manual: сумму ввели руками, причину разницы
+  -- по ней не определить), нет unpriced и незакрытых смен.
   -- Иначе показываем выплаченное без фразы: неверная разница хуже, чем никакой.
   with m as (
-    select _master as id, _month as today
+    select _master as id, _month as today, coalesce(_today, (now() at time zone 'Europe/Moscow')::date) as asof
   ),
   ls as materialized (
     select public.bot_lessons(m.id, m.today) as arr from m where m.id is not null
@@ -349,7 +354,7 @@ as $$
            coalesce(bool_or(r.is_manual), false) as pay_manual
     from (
       select sr.amount, sr.payment_date, sr.is_manual,
-             (sr.payment_date is not null and sr.payment_date <= (now() at time zone 'Europe/Moscow')::date) as is_paid
+             (sr.payment_date is not null and sr.payment_date <= (select m.asof from m)) as is_paid
       from staffs.masters_salary_records sr
         left join fin.segments sg on sg.id = sr.fin_segment
       where _closed
@@ -361,7 +366,8 @@ as $$
     ) r
   ),
   p as (
-    select m.id, m.today, tot.*, rates.t as rates_t, pay.*,
+    select m.id, m.today, m.asof, tot.*, rates.t as rates_t, pay.*,
+           (date_trunc('month', m.today) + interval '1 month')::date + 9 as pay_deadline,
            coalesce(public.master_tax_on(m.id, m.today), 0) as tax,
            (array['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'])
              [extract(month from m.today)::int] as month_name,
@@ -373,7 +379,7 @@ as $$
     select p.*,
            '<b>' || p.month_name || ' ' || to_char(p.today, 'YYYY')
              || case when _closed then '' else ' · на ' || to_char(p.today, 'DD.MM') end || '</b>' as title,
-           x.n_t, x.m_t, x.h_t, x.tax_t, x.paid_t, x.diff_t, x.accr_t, x.dates_t, y.diff, y.later,
+           x.n_t, x.m_t, x.h_t, x.tax_t, x.paid_t, x.diff_t, x.accr_t, x.dates_t, y.diff, y.later, sn.show_note,
            case when p.k % 10 = 1 and p.k % 100 <> 11 then 'занятие'
                 when p.k % 10 between 2 and 4 and p.k % 100 not between 12 and 14 then 'занятия'
                 else 'занятий' end as k_word
@@ -385,6 +391,12 @@ as $$
                        where lf.lesson_id is not null and not lf.unpriced and lf.pay > 0
                          and lf.d >= p.paid_dates[cardinality(p.paid_dates)]) as later
       ) y,
+      lateral (
+        -- фраза о разнице: разницу объясняет правка отметки (правила в шапке функции)
+        select coalesce(_closed and p.paid_sum > 0 and p.unpaid_sum = 0 and not p.pay_manual and not coalesce(p.any_unpriced, false)
+                        and not p.any_open and abs(y.diff) >= 1 and abs(y.diff) <= p.max_pay and abs(y.diff) <= 0.1 * p.paid_sum,
+                        false) as show_note
+      ) sn,
       lateral (
         select
           (select case when n = trunc(n) then translate(to_char(n, 'FM999,999,999,990'), ',', E'\u00A0')
@@ -418,21 +430,29 @@ as $$
                     || ' · ' || t.k || ' ' || t.k_word || ' · ' || t.h_t || ' ч'
                   when t.paid_sum = 0 then
                     'Начислено ' || t.accr_t || E'\u00A0₽'
-                    || case when t.n_sum = 0 and t.unpaid_sum = 0 then '' else ', выплата до 10.' || t.next_mm end
+                    || case when t.n_sum = 0 and t.unpaid_sum = 0 then ''
+                            when t.asof > t.pay_deadline then ', выплата в работе'
+                            else ', выплата до 10.' || t.next_mm end
                   when t.unpaid_sum <> 0 or (t.diff >= 1 and t.later) then
-                    'Выплачено ' || t.paid_t || E'\u00A0₽, остальное — до 10.' || t.next_mm
-                  else 'Выплачено ' || t.dates_t || ': ' || t.paid_t || E'\u00A0₽ ✅'
+                    'Выплачено ' || t.paid_t || E'\u00A0₽, остальное — '
+                    || case when t.asof > t.pay_deadline then 'в работе' else 'до 10.' || t.next_mm end
+                  else 'Выплачено ' || t.dates_t || ': ' || t.paid_t || E'\u00A0₽'
+                       -- занятий больше, чем выплачено, а фразы о разнице нет: галочка была бы неправдой
+                       || case when t.diff >= 1 and not t.show_note then '' else ' ✅' end
                 end
              || case when t.any_unpriced then E'\nБез занятий, оплату за которые ещё не посчитали — они ниже.' else '' end as head,
            -- блоки после списка занятий, каждый начинается с пустой строки
            coalesce(E'\n\n' || nullif(concat_ws(E'\n',
                case when t.rates_t is not null then '✎ ставка поставлена вручную — ' || t.rates_t || E'\u00A0₽/ч' end,
                case when t.any_special then '✎ особая ставка на продукте — не по общим правилам' end), ''), '')
+             || case when not _closed or t.asof <= t.pay_deadline then
+                    coalesce(E'\n\n⚠️ Есть что проверить\n' || t.checks
+                             || case when t.any_short then E'\nЕсли что-то не так — нажми «Нужна помощь».' else '' end, '')
+                  else '' end
              || case
                   when _closed then
                     case
-                      when t.paid_sum > 0 and t.unpaid_sum = 0 and not t.pay_manual and not coalesce(t.any_unpriced, false)
-                           and not t.any_open and abs(t.diff) >= 1 and abs(t.diff) <= t.max_pay and abs(t.diff) <= 0.1 * t.paid_sum then
+                      when t.show_note then
                         case when t.diff < 0
                              then E'\n\nПо занятиям сейчас ' || t.n_t || E'\u00A0₽ — после выплаты отметку поправили. '
                                   || 'Разница остаётся за тобой, возвращать ничего не нужно.'
@@ -440,10 +460,7 @@ as $$
                              then E'\n\nПосле выплаты отметку поправили — доплатим ' || t.diff_t || E'\u00A0₽ в следующую выплату.'
                              else '' end
                       else '' end
-                  else
-                    coalesce(E'\n\n⚠️ Есть что проверить\n' || t.checks
-                             || case when t.any_short then E'\nЕсли что-то не так — нажми «Нужна помощь».' else '' end, '')
-                    || E'\n\nВыплата за ' || lower(t.month_name) || ' — до 10.' || t.next_mm
+                  else E'\n\nВыплата за ' || lower(t.month_name) || ' — до 10.' || t.next_mm
                 end as rest
     from t
   ),
@@ -476,7 +493,7 @@ as $$
     from parts, fit
   )
   select coalesce(
-    (select jsonb_build_object('found', true, 'text', txt.text, 'badge', case when _closed then 0 else txt.badge end, 'buttons', txt.buttons) from txt),
+    (select jsonb_build_object('found', true, 'text', txt.text, 'badge', case when _closed and txt.asof > txt.pay_deadline then 0 else txt.badge end, 'buttons', txt.buttons) from txt),
     jsonb_build_object('found', false))
 $$;
 
