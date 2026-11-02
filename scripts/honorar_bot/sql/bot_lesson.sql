@@ -9,7 +9,7 @@ language sql
 stable
 as $$
   -- Экран «Как посчитано» бота «ГС Гонорар»: разбор одного занятия готовым Telegram-текстом (HTML). Только чтение.
-  -- Занятие должно быть в bot_lessons мастера за текущий месяц (МСК), иначе {"found": false, "text": "Это занятие не из твоих"}.
+  -- Занятие должно быть в bot_lessons мастера за текущий или прошлый месяц (МСК), иначе {"found": false, "text": "Это занятие не из твоих"}.
   -- Заголовок (продукт, дата, часы, сумма) - из bot_lessons, как строка на экране месяца.
   -- Части = отметки этого мастера на занятии по времени; строки части - visit_rate_explain (сумма = calc_visit_payout).
   -- Коллеги в части - только фамилии мастеров (role = 'Мастер' или в masters_for_actions продукта, без режиссёров),
@@ -23,10 +23,19 @@ as $$
   with m as (
     select public.bot_master_id(public.bot_effective_tg(_tg, _as)) as id, (now() at time zone 'Europe/Moscow')::date as today
   ),
-  ls as materialized (
+  ls_cur as materialized (
     select x.v
     from m, jsonb_array_elements(public.bot_lessons(m.id, m.today)) as x(v)
     where m.id is not null and _lesson is not null and (x.v->>'lesson_id')::int = _lesson
+  ),
+  ls as materialized (
+    select ls_cur.v from ls_cur
+    union all
+    -- прошлый месяц смотрим, только если в текущем занятия нет
+    select x.v
+    from m, jsonb_array_elements(public.bot_lessons(m.id, m.today - extract(day from m.today)::int)) as x(v)
+    where m.id is not null and _lesson is not null and (x.v->>'lesson_id')::int = _lesson
+      and not exists (select 1 from ls_cur)
   ),
   hdr as (
     select ls.v->>'product' as product,
