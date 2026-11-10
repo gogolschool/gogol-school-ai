@@ -22,6 +22,8 @@ as $$
   -- или приход без ухода старше 24 ч. Сравнение часов - только если у мастера есть приход (не аккаунтинг без отметки)
   -- и в тот же день (МСК) у него нет закрытой отметки на другом занятии встык или внахлёст (± 15 мин) - переход между лабами.
   -- Короткое имя продукта: 'LAB04-2026H2' -> 'LAB04' (латинский код с цифрами до первого '-'), иначе имя целиком, до 40 знаков.
+  -- Открытый урок (class_type 'Открытый урок' / 'ОУ …') и курс с заполненной темой (topic) - по теме, до 60 знаков (отзыв 10.11.2026):
+  -- 'Пробное занятие курса "Смелость быть собой"' -> 'Открытый урок к курсу «Смелость быть собой»'; курс -> 'Курс «Речь»'.
   -- Роль B2B (b2b_lesson_kind, иначе хвост имени занятия после имени продукта) сохраняется: 'КРОК Мастермайнд (4 из 4) · аккаунтинг';
   -- не влезает в 40 - укорачивается имя продукта, не роль.
   -- Решения Бэллы 29.10.2026: занятия направления «Иначе» (class_type 'Иначе' продукта, иначе самого занятия) в бот не попадают;
@@ -38,7 +40,8 @@ as $$
            coalesce(v."datetime", les.action_datetime) as t0,
            les.parent_action as product_id,
            coalesce(prod.name, les.name) as pname,
-           les.name as lname, prod.name as prod_name, les.b2b_lesson_kind as kind
+           les.name as lname, prod.name as prod_name, les.b2b_lesson_kind as kind,
+           ct.name as ct_name, nullif(trim(coalesce(prod.topic, les.topic)), '') as topic
     from crm.visits_for_lessons v
       join crm.actions les on les.id = v.action
       left join crm.actions prod on prod.id = les.parent_action
@@ -91,6 +94,8 @@ as $$
            min(vis.lname) as lname,
            min(vis.prod_name) as prod_name,
            min(vis.kind) as kind,
+           min(vis.ct_name) as ct_name,
+           min(vis.topic) as topic,
            sum(vis.pay) as pay,
            sum(vis.hrs) as hrs,
            bool_or(vis.branch in ('manual', 'special')) as manual,
@@ -129,7 +134,7 @@ as $$
     select l.*, comp.composition, coll.max_h,
            (l.t0 at time zone 'Europe/Moscow')::date as d,
            case when r.role is null
-                then case when length(s.short) > 40 then left(s.short, 39) || '…' else s.short end
+                then case when length(s.short) > s.lim then left(s.short, s.lim - 1) || '…' else s.short end
                 else case when length(s.short) > 37 - length(r.role)
                           then left(s.short, greatest(37 - length(r.role), 12) - 1) || '…' else s.short end
                      || ' · ' || r.role
@@ -137,7 +142,21 @@ as $$
     from les l
       left join comp on comp.lesson_id = l.lesson_id
       left join coll on coll.lesson_id = l.lesson_id
-      cross join lateral (select regexp_replace(l.pname, '^([A-Za-z]+[0-9]+)-.*$', '\1') as short) s
+      cross join lateral (
+        select coalesce(
+                 case when (l.ct_name = 'Открытый урок' or l.ct_name like 'ОУ%') and l.topic is not null
+                      then 'Открытый урок ' || o.t
+                      when l.ct_name = 'Курс' and l.topic is not null
+                      then 'Курс «' || trim(both '"«» ' from l.topic) || '»' end,
+                 regexp_replace(l.pname, '^([A-Za-z]+[0-9]+)-.*$', '\1')) as short,
+               case when l.topic is not null and (l.ct_name in ('Открытый урок', 'Курс') or l.ct_name like 'ОУ%')
+                    then 60 else 40 end as lim
+        from (select regexp_replace(regexp_replace(regexp_replace(
+                       regexp_replace(l.topic, '^(Пробное занятие|Мастер-класс|Открытый урок)\s*', ''),
+                       '^курса\s+', 'к курсу '),
+                       '^интенсива\s+', 'к интенсиву '),
+                       '"([^"]*)"', '«\1»', 'g') as t) o
+      ) s
       cross join lateral (
         select coalesce(
                  lower(nullif(trim(l.kind), '')),
@@ -461,14 +480,16 @@ as $$
                              else '' end
                       else '' end
                   else E'\n\nВыплата за ' || lower(t.month_name) || ' — до 10.' || t.next_mm
-                end as rest
+                end as rest,
+           -- подпись над списком занятий (отзыв 10.11.2026): что значат части строки
+           E'<i>дата, занятие · часы · сколько вас было — сумма</i>\n' as leg
     from t
   ),
   -- сколько первых коротких строк влезает вместе с хвостом «…и ещё N занятий»
   fit as (
     select max(c.n) as k_fit
     from (select lf.n, sum(length(lf.line_short) + 1) over (order by lf.n) as cum from lf) c, parts
-    where length(parts.head) + 2 + c.cum + 60 + length(parts.rest) <= 4096
+    where length(parts.head) + 2 + length(parts.leg) + c.cum + 60 + length(parts.rest) <= 4096
   ),
   txt as (
     select parts.*,
@@ -477,11 +498,11 @@ as $$
              -- прошлый месяц без занятий: строка выплаты, только если по месяцу есть выплата
              when parts.k = 0 and parts.paid_sum = 0 and parts.unpaid_sum = 0 then parts.title || E'\nЗанятий в этом месяце не было.'
              when parts.k = 0 then parts.head
-             when length(parts.head || E'\n\n' || parts.lines_full || parts.rest) <= 4096
-               then parts.head || E'\n\n' || parts.lines_full || parts.rest
-             when length(parts.head || E'\n\n' || parts.lines_short || parts.rest) <= 4096
-               then parts.head || E'\n\n' || parts.lines_short || parts.rest
-             else parts.head || E'\n\n'
+             when length(parts.head || E'\n\n' || parts.leg || parts.lines_full || parts.rest) <= 4096
+               then parts.head || E'\n\n' || parts.leg || parts.lines_full || parts.rest
+             when length(parts.head || E'\n\n' || parts.leg || parts.lines_short || parts.rest) <= 4096
+               then parts.head || E'\n\n' || parts.leg || parts.lines_short || parts.rest
+             else parts.head || E'\n\n' || parts.leg
                   || coalesce((select string_agg(lf.line_short, E'\n' order by lf.n) from lf where lf.n <= fit.k_fit) || E'\n', '')
                   || '…и ещё ' || (parts.k - coalesce(fit.k_fit, 0))
                   || case when (parts.k - coalesce(fit.k_fit, 0)) % 10 = 1 and (parts.k - coalesce(fit.k_fit, 0)) % 100 <> 11 then ' занятие'

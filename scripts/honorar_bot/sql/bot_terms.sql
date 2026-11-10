@@ -15,7 +15,7 @@ as $$
   -- считается до втроём; курс = (сумма - шаг) x множитель курса, без повышенной; повышенная = + надбавка за час.
   -- На экране - на руки за одно занятие: лаба/интенсив за 4 ч, курс за 3 ч.
   -- Остальные типы (HEAD, ОУ и т.п.) - hrm.rates_for_masters, действующая на сегодня строка, ставка за час С НАЛОГОМ
-  -- (так её берёт calc_visit_payout: ставка x часы, налог сверху не добавляется). B2B - одной строкой «у аккаунта».
+  -- (так её берёт calc_visit_payout: ставка x часы, налог сверху не добавляется). B2B - отдельной строкой: обычно 7 500 на руки за час проведения.
   -- «Сейчас у тебя» - лабы/интенсивы мастера (не режиссёр) с занятиями в этом месяце или позже:
   -- paid_requests_on(продукт, сегодня) >= порога -> по повышенной, иначе по обычной; число платных не показывается.
   -- Особая ставка мастера на таком продукте (special_rate_net) - сумма на руки и причина.
@@ -72,7 +72,10 @@ as $$
     select '<pre>' || rpad('', 7) || lpad('обычная', 10) || lpad((select rules.high_rate_threshold from rules) || '+ платных', 14) || E'\n'
              || string_agg(rpad(gf.word, 7) || lpad(gf.lab_t, 10) || lpad(gf.lab_high_t, 14), E'\n' order by gf.n)
              || '</pre>' as lab_table,
-           string_agg(gf.word || ' ' || gf.course_t, ' · ' order by gf.n) as course_line
+           -- курс - такой же таблицей, одна колонка (повышенной нет; отзыв 10.11.2026)
+           '<pre>' || rpad('', 7) || lpad('за занятие', 12) || E'\n'
+             || string_agg(rpad(gf.word, 7) || lpad(gf.course_t, 12), E'\n' order by gf.n)
+             || '</pre>' as course_line
     from gf
     having count(*) > 0
   ),
@@ -188,9 +191,13 @@ as $$
                   then 'КУРС · 3 часа · повышенной нет' || E'\n' || grid.course_line end,
              case when grid.lab_table is not null and not p.no_cat
                   then 'Занятие длиннее или короче — ставка за час × часы. Вчетвером и больше — как втроём.' end,
-             case when crl.t is not null or b2b.has
-                  then concat_ws(E'\n', 'ДРУГИЕ ЗАНЯТИЯ · за час, с налогом (к выплате)', crl.t,
-                                 case when b2b.has then 'B2B — ставка по роли в проекте, подробности у аккаунта' end) end,
+             case when crl.t is not null
+                  then 'ДРУГИЕ ЗАНЯТИЯ · за час, с налогом (к выплате)' || E'\n' || crl.t end,
+             -- B2B (отзыв 10.11.2026): самая частая ставка проведения - 7 500 на руки (hrm.b2b_conduct_rates, Middle);
+             -- точная по каждому занятию - в «как посчитано» (visit_rate_explain).
+             case when b2b.has
+                  then 'B2B · проведение обычно 7' || E'\u00A0' || '500' || E'\u00A0₽/ч на руки, если с аккаунтом проекта '
+                       || 'не договорились иначе. Точная ставка — в разборе занятия.' end,
              case when curl.t is not null then 'Сейчас у тебя:' || E'\n' || curl.t end,
              case when p.cat_comment ilike '%категори%'
                   then replace(replace(replace(trim(p.cat_comment), '&', '&amp;'), '<', '&lt;'), '>', '&gt;') end

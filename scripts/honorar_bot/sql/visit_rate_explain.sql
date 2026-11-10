@@ -138,7 +138,17 @@ as $$
     select f.*,
            case f.branch
              when 'producer' then array['Режиссёр — оплачивается отдельно, не почасово']
-             when 'b2b' then array['B2B — подробности у аккаунта']
+             -- B2B (отзыв 10.11.2026): ставка из CRM, как её берёт calc_visit_payout. Проведение - за час × часы
+             -- (rate = sum / hours, с налогом); лид / аккаунтинг / разработка - итоговая сумма за проект, не почасово.
+             when 'b2b' then case
+               when f.pay = 0 then array['B2B — ставка пока не заведена, подробности у аккаунта']
+               when f.kind in ('Лид', 'Аккаунтинг', 'Разработка')
+                 then array['B2B · ' || lower(f.kind) || ' — сумма за проект, не за часы: ' || f.pay_t || E'\u00A0₽'
+                            || case when f.rate_manually is not null then ' (поставлена вручную)' else '' end]
+               when f.rate is not null
+                 then array['B2B · ставка ' || f.rate_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч'
+                            || case when f.rate_manually is not null then ' (поставлена вручную)' else '' end]
+               else array['B2B — подробности у аккаунта'] end
              when 'manual' then array['Ставка на этом занятии поставлена вручную: ' || f.manual_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч']
              when 'special' then array[
                'Особая ставка на продукте'
