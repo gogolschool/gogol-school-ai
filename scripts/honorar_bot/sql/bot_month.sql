@@ -74,16 +74,28 @@ as $$
     where ex.dt is not null or ex.hours_manually is not null or coalesce((ex.e->>'sum')::numeric, 0) <> 0
   ),
   -- состав по времени, подряд одинаковые склеены: «вдвоём → втроём»
+  -- состав менялся - у каждой части её часы: «вдвоём 2 ч → один 2 ч» (отзыв 10.11.2026: «вдвоём → один» читали как ошибку)
   comp as (
-    select x.lesson_id, string_agg(x.word, ' → ' order by x.t0, x.id) as composition
+    select g.lesson_id,
+           case when count(*) > 1
+                then string_agg(g.word || ' ' || replace(rtrim(rtrim(to_char(g.h, 'FM999999990.00'), '0'), '.'), '.', ',') || ' ч',
+                                ' → ' order by g.t0)
+                else min(g.word) end as composition
     from (
-      select vis.lesson_id, vis.id, vis.t0, vis.word,
-             lag(vis.word) over (partition by vis.lesson_id order by vis.t0, vis.id) as prev
-      from vis
-      where vis.word is not null
-    ) x
-    where x.prev is distinct from x.word
-    group by x.lesson_id
+      select y.lesson_id, y.word, min(y.t0) as t0, sum(y.hrs) as h
+      from (
+        select x.*, sum(case when x.prev is distinct from x.word then 1 else 0 end)
+                      over (partition by x.lesson_id order by x.t0, x.id) as grp
+        from (
+          select vis.lesson_id, vis.id, vis.t0, vis.word, vis.hrs,
+                 lag(vis.word) over (partition by vis.lesson_id order by vis.t0, vis.id) as prev
+          from vis
+          where vis.word is not null
+        ) x
+      ) y
+      group by y.lesson_id, y.grp, y.word
+    ) g
+    group by g.lesson_id
   ),
   les as (
     select vis.lesson_id,
@@ -258,8 +270,8 @@ as $$
   -- _today - «на какую дату смотрим», null = сегодня по МСК (нужен только прошлому месяцу и проверкам границы срока).
   -- Прошлый месяц (решение 02.11.2026, ТЗ «Экран 5»): без налога. К занятиям добавляются
   -- доп. занятия staffs.masters_additional_lessons месяца (без «Иначе» и нулевых аннулированных) - строкой списка и в итоге, без кнопки.
-  -- Срок = 10-е число месяца, следующего за показанным. Блок «Есть что проверить» и badge - по тем же правилам и с тем же текстом,
-  -- что в текущем месяце, но только по срок включительно; позже блока нет, badge = 0. Позже срока вместо «до 10.ММ» - «в работе».
+  -- Срок = 10-е число месяца, следующего за показанным. Позже срока вместо «до 10.ММ» - «в работе».
+  -- Блока «Есть что проверить» нет ни в одном месяце, badge = 0 (с 10.11.2026).
   -- Строка выплаты по строкам masters_salary_records месяца без «Иначе» и нулевых, оплачена = payment_date задан и не позже _today:
   -- P = оплачено, U = не оплачено, D = даты оплат, diff = N - P.
   --   P = 0 - «Начислено N ₽, выплата до 10.ММ» (позже срока «выплата в работе»);
@@ -464,10 +476,8 @@ as $$
            coalesce(E'\n\n' || nullif(concat_ws(E'\n',
                case when t.rates_t is not null then '✎ ставка поставлена вручную — ' || t.rates_t || E'\u00A0₽/ч' end,
                case when t.any_special then '✎ особая ставка на продукте — не по общим правилам' end), ''), '')
-             || case when not _closed or t.asof <= t.pay_deadline then
-                    coalesce(E'\n\n⚠️ Есть что проверить\n' || t.checks
-                             || case when t.any_short then E'\nЕсли что-то не так — нажми «Нужна помощь».' else '' end, '')
-                  else '' end
+             -- блок «⚠️ Есть что проверить» мастерам не показываем (решение Бэллы 10.11.2026: внутренняя история);
+             -- chk считается дальше и лежит в bot_lessons для своих проверок
              || case
                   when _closed then
                     case
@@ -514,7 +524,7 @@ as $$
     from parts, fit
   )
   select coalesce(
-    (select jsonb_build_object('found', true, 'text', txt.text, 'badge', case when _closed and txt.asof > txt.pay_deadline then 0 else txt.badge end, 'buttons', txt.buttons) from txt),
+    (select jsonb_build_object('found', true, 'text', txt.text, 'badge', 0, 'buttons', txt.buttons) from txt),
     jsonb_build_object('found', false))
 $$;
 

@@ -144,10 +144,10 @@ as $$
                when f.pay = 0 then array['B2B — ставка пока не заведена, подробности у аккаунта']
                when f.kind in ('Лид', 'Аккаунтинг', 'Разработка')
                  then array['B2B · ' || lower(f.kind) || ' — сумма за проект, не за часы: ' || f.pay_t || E'\u00A0₽'
-                            || case when f.rate_manually is not null then ' (поставлена вручную)' else '' end]
+                            || case when f.rate_manually is not null then ' — по особой договорённости с аккаунтом' else '' end]
                when f.rate is not null
                  then array['B2B · ставка ' || f.rate_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч'
-                            || case when f.rate_manually is not null then ' (поставлена вручную)' else '' end]
+                            || case when f.rate_manually is not null then ' — по особой договорённости с аккаунтом' else '' end]
                else array['B2B — подробности у аккаунта'] end
              when 'manual' then array['Ставка на этом занятии поставлена вручную: ' || f.manual_t || E'\u00A0₽/ч × ' || f.hrs_t || ' ч']
              when 'special' then array[

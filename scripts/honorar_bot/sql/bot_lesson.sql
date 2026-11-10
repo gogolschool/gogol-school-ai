@@ -60,6 +60,42 @@ as $$
       left join crm.class_type ct on ct.id = prod.class_type
     where l.id = _lesson
   ),
+  -- Повышенной нет, а раньше была (отзыв 10.11.2026). Берём снимки paid_requests_on_day занятий продукта, а не пересчёт:
+  -- отмена без запроса на возврат вычёркивает заявку задним числом из всех дней. hi - последнее занятие до этого с платными
+  -- >= порога; d - первое занятие после hi, где стало меньше; names - заявки с датой запроса на возврат / отмены
+  -- (actions_for_contacts.cancel_request_date или refund_requests.cancel_request_date) в [hi, d]: снимок дня hi
+  -- мог быть посчитан до отмены в тот же день.
+  drp as (
+    select lo.d,
+           (select string_agg(distinct concat_ws(' ', nullif(trim(c.people__first_name), ''), nullif(trim(c.people__last_name), '')), ', ')
+              from crm.actions_for_contacts r
+                join base.contacts c on c.id = r.contact
+              where r.action = les.product_id
+                and exists (select 1 from (
+                              select r.cancel_request_date as cd
+                              union all
+                              select (rr.cancel_request_date at time zone 'Europe/Moscow')::date
+                              from crm.refund_requests rr where rr.request = r.id) z
+                            where z.cd >= hi.d and z.cd <= lo.d)) as names
+    from les,
+      lateral (
+        select max((l2.action_datetime at time zone 'Europe/Moscow')::date) as d
+        from crm.actions l2
+        where l2.parent_action = les.product_id and not l2.is_deleted
+          and l2.action_datetime < les.action_datetime
+          and l2.paid_requests_on_day >= les.thr
+      ) hi,
+      lateral (
+        select min((l3.action_datetime at time zone 'Europe/Moscow')::date) as d
+        from crm.actions l3
+        where l3.parent_action = les.product_id and not l3.is_deleted
+          and (l3.action_datetime at time zone 'Europe/Moscow')::date > hi.d
+          and l3.action_datetime <= les.action_datetime
+          and l3.paid_requests_on_day < les.thr
+      ) lo
+    where les.paid is not null and les.thr is not null and les.paid < les.thr and hi.d is not null
+  ),
+
   pv as materialized (
     select v.id, v."datetime" as dt, v.datetime_end as dt_end, v.hours_manually,
            coalesce(v."datetime", les.action_datetime) as t0,
@@ -191,9 +227,13 @@ as $$
                     when les.paid is not null and les.thr is not null and les.paid >= les.thr
                       then 'Повышенная: на ' || hdr.product_html || ' ' || les.thr || '+ платных.'
                     when les.paid is not null and les.thr is not null
-                      then 'Повышенной нет: на ' || hdr.product_html || ' меньше ' || les.thr || ' платных.' end end,
+                      then 'Повышенной нет: на ' || hdr.product_html || ' меньше ' || les.thr || ' платных'
+                           || coalesce(' с занятия ' || to_char(drp.d, 'DD.MM')
+                                       || coalesce(' — возврат: ' || replace(replace(replace(drp.names, '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), ''), '')
+                           || '.' end end,
              case when parts.any_manual then 'Вопрос по ручной ставке — кнопка «Нужна помощь».' end) as tail
     from hdr, parts, les
+      left join drp on true
   ),
   txt as (
     select case
