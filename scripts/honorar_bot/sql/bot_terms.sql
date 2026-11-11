@@ -222,4 +222,12 @@ as $$
                                                               nullif(trim(c.people__first_name), '')))
                  from m join base.contacts c on c.id = m.id
                  where public.bot_effective_tg(_tg, _as) is distinct from _tg), '{}'::jsonb)
+    -- cards - ключ набора карточек ставок (docs/master_rates_2026_cards/po_masteram, картинки в GetMyBot - scripts/honorar_bot/cards_media.json);
+    -- GetMyBot по нему выбирает реакцию «Ставки: карточки …» и шлёт картинки перед текстом. Нет ключа - только текст (11.11.2026).
+    || coalesce((select jsonb_build_object('cards', k.key)
+                 from m join (values (12, 'belykh'), (11362, 'vavilina'), (17603, 'kazansky'), (20, 'karaban'),
+                                     (11058, 'lashkevich'), (24, 'lyubimov'), (2403, 'mikhkhalev'), (25, 'narutto'),
+                                     (27, 'petrov'), (10761, 'povtar'), (14927, 'pushkin'), (28, 'romashko'),
+                                     (29, 'startsev'), (31, 'timoshenko'), (8302, 'shadrin'), (6860, 'shuiskaya'),
+                                     (33, 'shuisky')) as k(id, key) on k.id = m.id), '{}'::jsonb)
 $$;
