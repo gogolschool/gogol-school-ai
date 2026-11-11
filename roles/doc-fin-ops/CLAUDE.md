@@ -25,6 +25,7 @@
 - Заведение нового договора → skill [`/newcontract`](skills/newcontract/SKILL.md)
 - Проверка справки об оплате обучения (налоговый вычет) → skill [`/tax-cert`](skills/tax-cert/SKILL.md)
 - Счёт поставщика к оплате в интернет-банке (реквизиты блоками для копирования, плательщик ООО/ИП, ловушки НДС и УИП, сверка скрина платёжки) → skill [`/pay-invoice`](skills/pay-invoice/SKILL.md)
+- Месячное задание в Консоль.Про для самозанятого сотрудника офиса (итог = сумма в реестре, факты из Озмы и Notion, без повторов прошлого месяца) → skill [`/office-tasks`](skills/office-tasks/SKILL.md)
 - Создание/корректировка транзакции в `fin.transactions`
 - Сверка платежа: заказ Bitrix → транзакция Ozma → заявка `crm.actions_for_contacts`
 - Запросы на возврат: `crm.refund_requests` → транзакция возврата через `fin.make_refund`
