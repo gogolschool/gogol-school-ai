@@ -1,0 +1,154 @@
+[
+  {
+    "name": "Трудовой договор",
+    "journal": "ТД",
+    "is_required_on_hire": true,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 10
+  },
+  {
+    "name": "Приказ о приёме",
+    "journal": "ЛС",
+    "is_required_on_hire": true,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 20
+  },
+  {
+    "name": "Должностная инструкция",
+    "journal": "Вне журналов",
+    "is_required_on_hire": true,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 30
+  },
+  {
+    "name": "Согласие на обработку персональных данных",
+    "journal": "Вне журналов",
+    "is_required_on_hire": true,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 40
+  },
+  {
+    "name": "Допсоглашение к ТД",
+    "journal": "ТД",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 50
+  },
+  {
+    "name": "Приказ о переводе",
+    "journal": "ЛС",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 60
+  },
+  {
+    "name": "Приказ об изменении условий ТД",
+    "journal": "ЛС",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 70
+  },
+  {
+    "name": "Приказ о поощрении / премии",
+    "journal": "ЛС",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 80
+  },
+  {
+    "name": "Приказ о ВРИО",
+    "journal": "ЛС",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 90
+  },
+  {
+    "name": "Приказ о возложении обязанностей",
+    "journal": "ЛС",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 100
+  },
+  {
+    "name": "Приказ об увеличении объёма работ",
+    "journal": "ЛС",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 110
+  },
+  {
+    "name": "Заявление сотрудника",
+    "journal": "Вне журналов",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 120
+  },
+  {
+    "name": "Приказ об отпуске",
+    "journal": "Отпуска",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": true,
+    "sort_order": 130
+  },
+  {
+    "name": "Приказ о переносе отпуска",
+    "journal": "Отпуска",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": true,
+    "sort_order": 140
+  },
+  {
+    "name": "Приказ об отзыве из отпуска",
+    "journal": "Отпуска",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": true,
+    "sort_order": 150
+  },
+  {
+    "name": "Приказ об отпуске по беременности и родам",
+    "journal": "Отпуска",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 160
+  },
+  {
+    "name": "Приказ об отпуске по уходу за ребёнком",
+    "journal": "Отпуска",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": false,
+    "needs_application": false,
+    "sort_order": 170
+  },
+  {
+    "name": "Приказ об увольнении",
+    "journal": "ЛС",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": true,
+    "needs_application": false,
+    "sort_order": 180
+  },
+  {
+    "name": "СТД-Р / сведения о трудовой деятельности",
+    "journal": "Вне журналов",
+    "is_required_on_hire": false,
+    "is_required_on_dismissal": true,
+    "needs_application": false,
+    "sort_order": 190
+  }
+]
