@@ -27,7 +27,7 @@ STAGE_SCAN = "Подписан, скан есть"
 CONTRACT = "Трудовой договор"
 SUPPLEMENT = "Дополнительное соглашение"
 
-NET_MEANING_PROBLEM = "смысл пометки уточняется у Жанны"
+NET_MEANING_PROBLEM = "смысл пометки уточняется у кадровика"
 _NOTE_EMPTY = "примечание пусто, стадия не определена"
 _NOTE_UNKNOWN = "примечание не распознано"
 
@@ -73,12 +73,12 @@ def map_stage(note: str) -> tuple[str, list[str]]:
         return STAGE_UNSIGNED, [_NOTE_EMPTY]
     if low == "нет":
         return STAGE_UNSIGNED, [NET_MEANING_PROBLEM]
+    if _UNSIGNED.search(low):  # явное «не подписан» сильнее любых слов про скан
+        return STAGE_UNSIGNED, []
     if _NO_SCAN.search(low):
         return STAGE_NO_SCAN, []
     if _HAS_SCAN.search(low):
         return STAGE_SCAN, []
-    if _UNSIGNED.search(low):
-        return STAGE_UNSIGNED, []
     if "подписан" in low:
         return STAGE_NO_SCAN, []
     return STAGE_UNSIGNED, [f"{_NOTE_UNKNOWN}: {text!r}"]
@@ -206,6 +206,14 @@ def _row_blocks(lines: list[str]) -> list[tuple[int, list[str]]]:
             continue
         starts.append((expected, i))
         expected += 1
+    if starts:
+        # Пропуск здесь стал бы неотличим от «документа нет»: номер п/п, который мы не
+        # приняли за начало записи, значит, парсер потерял строки. Падаем, а не молчим.
+        for line in lines[starts[-1][1] + 1:]:
+            if re.fullmatch(r"\d+", line) and not re.fullmatch(r"20\d\d", line):
+                raise ValueError(
+                    f"п/п {line} не принят за начало записи после п/п {starts[-1][0]}: "
+                    "у строки нет даты, парсер потерял бы остальные записи журнала")
     blocks = []
     for k, (no, i) in enumerate(starts):
         end = starts[k + 1][1] if k + 1 < len(starts) else len(lines)

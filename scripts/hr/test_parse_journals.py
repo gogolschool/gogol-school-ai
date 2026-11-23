@@ -38,7 +38,7 @@ def test_note_no_scan_maps_to_signed_without_scan():
 def test_bare_net_maps_to_unsigned_and_is_flagged():
     stage, problems = map_stage("НЕТ")
     assert stage == "Не подписан"
-    assert "смысл пометки уточняется у Жанны" in problems
+    assert "смысл пометки уточняется у кадровика" in problems
 
 
 @pytest.mark.parametrize("note, expected", [
@@ -56,6 +56,24 @@ def test_bare_net_maps_to_unsigned_and_is_flagged():
 ])
 def test_known_notes_map_without_problems(note, expected):
     assert map_stage(note) == (expected, [])
+
+
+@pytest.mark.parametrize("note", [
+    "Не подписан, скана нет",
+    "Приказ не подписан, скан +",
+])
+def test_explicit_unsigned_beats_scan_wording(note):
+    assert map_stage(note) == ("Не подписан", [])
+
+
+def test_row_without_date_cell_fails_loudly_not_silently_short(tmp_path):
+    src = FIXTURE_PERSONNEL.read_text(encoding="utf-8").split("\n")
+    i = len(src) - 1 - src[::-1].index("3")   # п/п 3 (первая «3» это номера колонок в шапке): убираем дату
+    del src[i + 1]
+    broken = tmp_path / "personnel.txt"
+    broken.write_text("\n".join(src), encoding="utf-8")
+    with pytest.raises(ValueError, match="п/п 3"):
+        parse_journals(broken)
 
 
 @pytest.mark.parametrize("note", ["", "  ", "что-то новое"])
@@ -126,7 +144,7 @@ def test_note_stays_verbatim_even_when_mapped_to_stage():
 
 def test_unknown_note_problem_reaches_row():
     row = parse_row(journal="ЛС", date_text="29.02.2024", number="2/лс", note="НЕТ")
-    assert "смысл пометки уточняется у Жанны" in row.problems
+    assert "смысл пометки уточняется у кадровика" in row.problems
 
 
 # --- период отпуска ------------------------------------------------------------
@@ -235,7 +253,7 @@ def test_personnel_journal_numbering_header_and_page_footer_are_not_rows():
 def test_personnel_journal_flags():
     rows = {r.row: r for r in parse_journals(FIXTURE_PERSONNEL)}
     assert rows[2].stage == "Не подписан"
-    assert "смысл пометки уточняется у Жанны" in rows[2].problems
+    assert "смысл пометки уточняется у кадровика" in rows[2].problems
     assert rows[4].doc_date is None
     assert any("31.01.205" in p for p in rows[4].problems)
     assert any("7лс" in p for p in rows[6].problems)
