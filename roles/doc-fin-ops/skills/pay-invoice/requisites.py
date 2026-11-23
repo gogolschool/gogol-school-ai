@@ -4,7 +4,7 @@ payment generator (make_1c.py). Pure functions, standard library only.
 Keep the two copies of this file byte-identical.
 """
 
-BUDGET_PREFIXES = ("03100", "03200")
+BUDGET_PREFIXES = ("031", "032")
 
 
 def inn_ok(inn: str) -> bool:
@@ -55,6 +55,6 @@ def problems(recipient_name: str, recipient_inn: str | None,
     if not budget and not account_key_ok(recipient_account, recipient_bic):
         out.append("ключ счёта не сходится с БИК")
     if budget:
-        out.append("счёт получателя бюджетный (03100/03200): такому платежу нужны КБК и ОКТМО, "
+        out.append("счёт получателя бюджетный (031…/032…): такому платежу нужны КБК и ОКТМО, "
                    "он оформляется отдельно")
     return out
