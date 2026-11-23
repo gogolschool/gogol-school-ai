@@ -32,7 +32,9 @@ def test_required_sets_exact():
 def test_vacation_applications():
     need = names("needs_application")
     assert need and all(r["journal"] == "Отпуска" for r in DATA if r["name"] in need)
-    assert {"Приказ об отпуске", "Приказ о переносе отпуска", "Приказ об отзыве из отпуска"} <= need
+    assert need == {"Приказ об отпуске", "Приказ о переносе отпуска", "Приказ об отзыве из отпуска",
+                    "Приказ об отпуске по беременности и родам",
+                    "Приказ об отпуске по уходу за ребёнком"}
 
 
 def test_required_fields_present_and_bool():

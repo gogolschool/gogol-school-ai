@@ -124,7 +124,7 @@
     "journal": "Отпуска",
     "is_required_on_hire": false,
     "is_required_on_dismissal": false,
-    "needs_application": false,
+    "needs_application": true,
     "sort_order": 160
   },
   {
@@ -132,7 +132,7 @@
     "journal": "Отпуска",
     "is_required_on_hire": false,
     "is_required_on_dismissal": false,
-    "needs_application": false,
+    "needs_application": true,
     "sort_order": 170
   },
   {
