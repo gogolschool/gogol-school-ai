@@ -1,0 +1,12 @@
+[Unit]
+Description=Сверка задач раздела «Продукты»: что сделано — закрыть, что нет — в сводку
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=agentbot
+WorkingDirectory=/home/agentbot/bots/product-tasks-check
+EnvironmentFile=/home/agentbot/bots/taylor/.env
+ExecStart=/usr/bin/python3 /home/agentbot/bots/product-tasks-check/product_tasks_check.py
+TimeoutStartSec=900

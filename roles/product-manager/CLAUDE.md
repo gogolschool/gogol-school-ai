@@ -18,6 +18,7 @@
 - **`/add-calendar`** — внести занятия программы в общий Google-календарь «GOGOL school» (см. [skills/add-calendar](skills/add-calendar/SKILL.md)).
 - **`/newproduct`** — внести продукт в OzmaDB из карточки Notion; создать ссылку на оплату на сайте и добавить в `/schedule/` (см. [skills/newproduct](skills/newproduct/SKILL.md)).
 - **`/check-products`** — сверка наборов между Notion, сайтом, OzmaDB и календарём, отчёт о расхождениях (см. [skills/check-products](skills/check-products/SKILL.md)).
+- **`/check-product-tasks`** — сторож раздела «Продукты» в «Документообороте»: проверяет по Озме и сайту, сделана ли работа по задаче, закрывает сделанное, остальное выдаёт списком с расхождениями; то же раз в сутки делает бот `scripts/product_tasks_check/` (см. [skills/check-product-tasks](skills/check-product-tasks/SKILL.md)).
 - **`/check-masters-workload`** — аудит отметок мастеров за период и сверка с выплаченной ЗП; поиск недоплат/переплат (см. [skills/check-masters-workload](skills/check-masters-workload/SKILL.md)).
 - **`/b2b`** — ассистент B2B-продавца в разделе «Корпоративные клиенты»: заводит клиента, контакт, сделку, продукт из сделки, действие (дозадаёт минимум вопросов, по одному, запись после «да»), дописывает ретеншн и итоги, разбирает заявки с b2b-сайта, коротко отвечает по отчётам и напоминает вернуться к клиенту; понимает голосовые, «это Вика» переключает на аккаунта (см. [skills/b2b](skills/b2b/SKILL.md)). Шаги цепочки сделки — `/b2b-deals` (Джангир).
 
