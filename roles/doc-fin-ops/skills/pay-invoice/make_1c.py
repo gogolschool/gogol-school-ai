@@ -19,6 +19,13 @@
   }]
 }
 
+Платёж в бюджет (пошлина, налог) узнаётся по казначейскому счёту получателя
+03100…/03200…: вместо корсчёта в "korr" идёт ЕКС 40102…, ключ счёта не проверяется,
+и обязательны "kbk" (поле 104) и "oktmo" (105). Статус плательщика (101) по
+умолчанию 08 — иной платёж в бюджет, не налог; поля 106, 107, 108, 109, 110 по
+умолчанию «0» ("osn", "period", "doc_num", "doc_date", "pay_type"). КПП плательщика
+у ИП в бюджетной платёжке — «0», пустое поле СберБизнес не принимает.
+
 Запуск: python3 make_1c.py input.json out.txt
 Перед записью проверяет контрольные цифры ИНН и ключ счёта по БИК — опечатка
 в реквизитах остановит генерацию, а не уйдёт в банк.
@@ -63,6 +70,11 @@ def account_ok(account, bik):
     return sum(int(c) * (7, 1, 3)[i % 3] for i, c in enumerate(s)) % 10 == 0
 
 
+def budget(p):
+    # казначейский счёт ТОФК — платёж в бюджет: в корсчёте ЕКС, свои поля 101/104/105
+    return p.get('account', '').startswith(('0310', '0320'))
+
+
 def check(p):
     errs = []
     for k in ('name', 'account', 'bik', 'korr', 'bank', 'amount', 'purpose'):
@@ -82,9 +94,18 @@ def check(p):
         errs.append(f'КПП {p["kpp"]} — не 9 цифр')
     if not (len(p['bik']) == 9 and p['bik'].isdigit()):
         errs.append(f'БИК {p["bik"]} — не 9 цифр')
-    elif not (len(p['account']) == 20 and p['account'].isdigit()) or not account_ok(p['account'], p['bik']):
+    elif not (len(p['account']) == 20 and p['account'].isdigit()):
+        errs.append(f'счёт {p["account"]} — не 20 цифр')
+    elif not budget(p) and not account_ok(p['account'], p['bik']):
         errs.append(f'счёт {p["account"]} не сходится с БИК {p["bik"]} (ключ счёта)')
-    if not (len(p['korr']) == 20 and p['korr'].startswith('301') and p['korr'].endswith(p['bik'][-3:])):
+    if budget(p):
+        if not (len(p['korr']) == 20 and p['korr'].startswith('40102')):
+            errs.append(f'к казначейскому счёту нужен ЕКС 40102…, а здесь {p["korr"]}')
+        if not (len(str(p.get('kbk', ''))) == 20 and str(p['kbk']).isdigit()):
+            errs.append(f'КБК {p.get("kbk")} — нужно 20 цифр (поле 104)')
+        if len(str(p.get('oktmo', ''))) not in (8, 11) or not str(p.get('oktmo', '')).isdigit():
+            errs.append(f'ОКТМО {p.get("oktmo")} — нужно 8 или 11 цифр (поле 105)')
+    elif not (len(p['korr']) == 20 and p['korr'].startswith('301') and p['korr'].endswith(p['bik'][-3:])):
         errs.append(f'корсчёт {p["korr"]} не похож на корсчёт банка с БИК {p["bik"]}')
     try:
         if float(p['amount']) <= 0:
@@ -120,7 +141,9 @@ def main():
             'СекцияДокумент=Платежное поручение', f'Номер={p.get("number", i)}',
             f'Дата={d}', f'Сумма={amount}',
             f'ПлательщикСчет={a["account"]}', f'Плательщик=ИНН {a["inn"]} {a["name"]}',
-            f'ПлательщикИНН={a["inn"]}', f'ПлательщикКПП={a["kpp"]}', f'Плательщик1={a["name"]}',
+            # в бюджетной платёжке Сбер требует КПП плательщика: у ИП его нет, ставим 0
+            f'ПлательщикИНН={a["inn"]}',
+            f'ПлательщикКПП={a["kpp"] or ("0" if budget(p) else "")}', f'Плательщик1={a["name"]}',
             f'ПлательщикРасчСчет={a["account"]}', f'ПлательщикБанк1={a["bank"]}',
             f'ПлательщикБанк2={a["bank_city"]}', f'ПлательщикБИК={a["bik"]}',
             f'ПлательщикКорсчет={a["korr"]}',
@@ -131,6 +154,12 @@ def main():
             f'ПолучательБанк1={p["bank"]}', f'ПолучательБанк2={p.get("bank_city", "Г. МОСКВА")}',
             f'ПолучательБИК={p["bik"]}', f'ПолучательКорсчет={p["korr"]}',
             'ВидОплаты=01', 'Очередность=5', f'Код={p.get("code", "")}',
+            # имена тегов 101/107/108/109/110 — родительный падеж, иначе Сбер их не читает
+            *([f'СтатусСоставителя={p.get("status", "08")}', f'ПоказательКБК={p["kbk"]}',
+               f'ОКАТО={p["oktmo"]}', f'ПоказательОснования={p.get("osn", "0")}',
+               f'ПоказательПериода={p.get("period", "0")}', f'ПоказательНомера={p.get("doc_num", "0")}',
+               f'ПоказательДаты={p.get("doc_date", "0")}', f'ПоказательТипа={p.get("pay_type", "0")}']
+              if budget(p) else []),
             f'НазначениеПлатежа={p["purpose"]}', 'КонецДокумента']
     lines.append('КонецФайла')
     with open(out, 'w', encoding='cp1251', newline='\r\n') as f:
