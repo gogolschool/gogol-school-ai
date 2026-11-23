@@ -31,8 +31,12 @@
 в реквизитах остановит генерацию, а не уйдёт в банк.
 """
 import json
+import os
 import sys
 from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from requisites import account_key_ok, inn_ok, is_budget_account  # noqa: E402
 
 PAYERS = {
     'ooo': {
@@ -50,29 +54,13 @@ PAYERS = {
 }
 
 
-def inn_ok(inn):
-    d = [int(c) for c in inn]
-
-    def ctrl(w):
-        return sum(a * b for a, b in zip(w, d)) % 11 % 10
-
-    if len(inn) == 10:
-        return ctrl([2, 4, 10, 3, 5, 9, 4, 6, 8]) == d[9]
-    if len(inn) == 12:
-        return (ctrl([7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) == d[10]
-                and ctrl([3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) == d[11])
-    return False
-
-
 def account_ok(account, bik):
-    # ключ счёта: последние 3 цифры БИК + 20 цифр счёта, веса 7-1-3, сумма кратна 10
-    s = bik[-3:] + account
-    return sum(int(c) * (7, 1, 3)[i % 3] for i, c in enumerate(s)) % 10 == 0
+    return account_key_ok(account, bik)
 
 
 def budget(p):
     # казначейский счёт ТОФК — платёж в бюджет: в корсчёте ЕКС, свои поля 101/104/105
-    return p.get('account', '').startswith(('0310', '0320'))
+    return is_budget_account(p.get('account', ''))
 
 
 def check(p):
