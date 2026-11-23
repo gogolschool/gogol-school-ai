@@ -23,7 +23,7 @@
 - Внесение банковской выписки → skill [`/bank`](skills/bank/SKILL.md)
 - Разбор помеченных записей экономики (доп.комментарий) и решения по P&L → skill [`/check-economics`](skills/check-economics/SKILL.md) (агент «Егор Крид»; закрывает флаги, которые ставит `/bank`)
 - Заведение нового договора → skill [`/newcontract`](skills/newcontract/SKILL.md)
-- Проверка справки об оплате обучения (налоговый вычет) → skill [`/tax-cert`](skills/tax-cert/SKILL.md)
+- Справка об оплате обучения для налогового вычета (КНД 1151158): собрать PDF и перепроверить вторым проходом → skill [`/tax-cert`](skills/tax-cert/SKILL.md)
 - Счёт поставщика к оплате в интернет-банке (реквизиты блоками для копирования, плательщик ООО/ИП, ловушки НДС и УИП, сверка скрина платёжки) → skill [`/pay-invoice`](skills/pay-invoice/SKILL.md)
 - Создание/корректировка транзакции в `fin.transactions`
 - Сверка платежа: заказ Bitrix → транзакция Ozma → заявка `crm.actions_for_contacts`
