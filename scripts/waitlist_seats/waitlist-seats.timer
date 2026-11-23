@@ -1,0 +1,9 @@
+[Unit]
+Description=waitlist-seats каждые 5 минут
+
+[Timer]
+OnCalendar=*:2/5
+Persistent=true
+
+[Install]
+WantedBy=timers.target

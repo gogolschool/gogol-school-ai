@@ -1,0 +1,12 @@
+[Unit]
+Description=Лист ожидания после солдаута: сигнал о месте и персональная ссылка (топик «Лист ожидания»)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=agentbot
+WorkingDirectory=/home/agentbot/bots/waitlist-seats
+EnvironmentFile=/home/agentbot/bots/waitlist-seats/.env
+ExecStart=/usr/bin/python3 /home/agentbot/bots/waitlist-seats/waitlist_seats.py
+TimeoutStartSec=300
