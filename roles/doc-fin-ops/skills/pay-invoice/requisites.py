@@ -24,9 +24,14 @@ def inn_ok(inn: str) -> bool:
     return False
 
 
+def account_is_20_digits(account: str) -> bool:
+    """A current account is exactly 20 ASCII digits: no spaces, no letters, no 19 or 21."""
+    return len(account or "") == 20 and account.isascii() and account.isdigit()
+
+
 def account_key_ok(account: str, bic: str) -> bool:
     """Account key: last 3 digits of BIC + 20-digit account, weights 7-1-3, sum divisible by 10."""
-    if not (len(account) == 20 and account.isascii() and account.isdigit()):
+    if not account_is_20_digits(account):
         return False
     if not (len(bic) == 9 and bic.isascii() and bic.isdigit()):
         return False
@@ -44,7 +49,10 @@ def problems(recipient_name: str, recipient_inn: str | None,
     """Human-readable (Russian) list of requisite problems; empty if all is consistent.
 
     The INN is optional (an individual can be paid without it); if given it is checked.
-    Order is fixed: name, INN, account key, budget account.
+    Order is fixed: name, INN, account shape or key, budget account.
+
+    A malformed account and a mistyped digit are different problems: 19 digits or a stray space get
+    their own message, so nobody is sent to re-check requisites that are in fact correct.
     """
     out = []
     if not (recipient_name or "").strip():
@@ -52,7 +60,9 @@ def problems(recipient_name: str, recipient_inn: str | None,
     if recipient_inn and not inn_ok(recipient_inn):
         out.append("ИНН не проходит проверку контрольных цифр")
     budget = is_budget_account(recipient_account)
-    if not budget and not account_key_ok(recipient_account, recipient_bic):
+    if not budget and not account_is_20_digits(recipient_account):
+        out.append("счёт получателя должен быть 20 цифр без пробелов и букв")
+    elif not budget and not account_key_ok(recipient_account, recipient_bic):
         out.append("ключ счёта не сходится с БИК")
     if budget:
         out.append("счёт получателя бюджетный (031…/032…): такому платежу нужны КБК и ОКТМО, "
