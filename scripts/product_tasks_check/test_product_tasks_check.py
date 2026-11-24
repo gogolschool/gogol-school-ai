@@ -168,12 +168,27 @@ def test_summary_empty_when_nothing_happened():
 
 
 def test_summary_has_every_section():
-    text = pt.summary(["ОУ 1"], [("ОУ 3", ["нет занятия"])],
-                      [("ОУ 2", ["услуга выключена"])], ["ИНАЧЕ 4"], NOW.date())
+    text = pt.summary(["ОУ 1"], [("ОУ 3", ["нет занятия"], "https://notion.so/c")],
+                      [("ОУ 2", ["услуга выключена"], "https://notion.so/b")],
+                      [("ИНАЧЕ 4", [], "https://notion.so/d")], NOW.date())
     assert "✅ Закрыто (1): ОУ 1" in text
-    assert "⚠️ Расхождения (1):\n• ОУ 2 — услуга выключена" in text
-    assert "⏳ Висят (1):\n• ОУ 3 — нет занятия" in text
-    assert "👀 Глазами (1): ИНАЧЕ 4" in text
+    assert "⚠️ Расхождения (1):\n• ОУ 2 — услуга выключена\n  https://notion.so/b" in text
+    assert "⏳ Висят (1):\n• ОУ 3 — нет занятия\n  https://notion.so/c" in text
+    assert "👀 Глазами (1):\n• ИНАЧЕ 4\n  https://notion.so/d" in text
+
+
+def test_summary_line_survives_task_without_url():
+    """Задача без url не должна ронять сводку — просто строка без ссылки."""
+    text = pt.summary([], [], [("ОУ 5", ["нет занятия"], "")], [], NOW.date())
+    assert "• ОУ 5 — нет занятия" in text
+    assert "\n  " not in text
+
+
+def test_summary_links_tell_apart_tasks_with_one_name():
+    """Три «ОУ 1» различимы только по ссылке — ради этого всё и затевалось."""
+    text = pt.summary([], [], [("ОУ 1", ["а"], "https://notion.so/1"),
+                               ("ОУ 1", ["б"], "https://notion.so/2")], [], NOW.date())
+    assert "https://notion.so/1" in text and "https://notion.so/2" in text
 
 
 # ---------- прогон целиком ----------

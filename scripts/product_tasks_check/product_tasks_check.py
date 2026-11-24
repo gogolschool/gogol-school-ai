@@ -258,6 +258,21 @@ def proof(card, product, now):
     return "✅ Проверено автоматически %s: %s." % (now.strftime("%d.%m.%Y"), ", ".join(bits) or "расхождений нет")
 
 
+def task_lines(items):
+    """Строки сводки: что не так — и ссылка на саму задачу следующей строкой.
+
+    Имена задач не уникальны (в разделе разом висят три «ОУ 1»), так что без
+    ссылки непонятно, какую из них открывать. Telegram сам делает URL кликабельным,
+    parse_mode не нужен — и не ломается на «ёлочках» и прочих символах в названиях.
+    """
+    out = []
+    for name, why, url in items:
+        out.append("• %s%s" % (name, (" — " + "; ".join(why)) if why else ""))
+        if url:
+            out.append("  " + url)
+    return out
+
+
 def summary(closed, pending, warned, skipped, today):
     """Текст сводки в Telegram. Пусто — значит и слать нечего."""
     if not (closed or pending or warned or skipped):
@@ -267,12 +282,13 @@ def summary(closed, pending, warned, skipped, today):
         out.append("\n✅ Закрыто (%d): %s" % (len(closed), ", ".join(closed)))
     if warned:
         out.append("\n⚠️ Расхождения (%d):" % len(warned))
-        out += ["• %s — %s" % (n, "; ".join(w)) for n, w in warned]
+        out += task_lines(warned)
     if pending:
         out.append("\n⏳ Висят (%d):" % len(pending))
-        out += ["• %s — %s" % (n, "; ".join(m)) for n, m in pending]
+        out += task_lines(pending)
     if skipped:
-        out.append("\n👀 Глазами (%d): %s" % (len(skipped), ", ".join(skipped)))
+        out.append("\n👀 Глазами (%d):" % len(skipped))
+        out += task_lines(skipped)
     return "\n".join(out)
 
 
@@ -400,15 +416,16 @@ def run(dry=False, now=None):
 
     for task in tasks:
         title = prop_text(task.get("properties") or {}, "Задачи") or "без названия"
+        url = task.get("url") or "https://www.notion.so/" + task["id"].replace("-", "")
         cid = card_id(children(task["id"]))
         if not cid:
-            skipped.append(title)
+            skipped.append((title, [], url))
             log.append("%s: в теле задачи нет ссылки на карточку продукта" % title)
             continue
         card = read_card(notion("GET", "/pages/" + cid))
         name = "%s %s" % (title, card["name"]) if card["name"] and card["name"] != title else title
         if not is_ou(card):
-            skipped.append(name)
+            skipped.append((name, [], url))
             log.append("%s: тип продукта %s — проверяю только «%s»"
                        % (name, card["types"] or "не указан", OU_TYPE))
             continue
@@ -418,10 +435,10 @@ def run(dry=False, now=None):
         miss, warn = check_ou(card, product, svc, now)
 
         if warn:
-            warned.append((name, warn))
+            warned.append((name, warn, url))
             log.append("%s: ⚠️ %s" % (name, "; ".join(warn)))
         if miss:
-            pending.append((name, miss))
+            pending.append((name, miss, url))
             log.append("%s: не хватает — %s" % (name, "; ".join(miss)))
         if miss or warn:
             continue
