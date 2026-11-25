@@ -219,26 +219,34 @@ def test_dry_run_touches_nothing(monkeypatch, tmp_path):
     assert len(w.made) == 1
 
 
-# ---------- до какого занятия добираем ----------
+# ---------- докуда добираем: до даты старта ----------
 
 @pytest.mark.parametrize("kw,late", [
-    ({"ctype": {"id": 1, "pun": "Лаборатория"}, "lessons": "24", "started": "3"}, False),  # 4-е ещё впереди
-    ({"ctype": {"id": 1, "pun": "Лаборатория"}, "lessons": "24", "started": "4"}, True),   # 4-е началось
-    ({"ctype": {"id": 32, "pun": "Курс"}, "lessons": "7", "started": "1"}, False),        # успевает на 2-е
-    ({"ctype": {"id": 32, "pun": "Курс"}, "lessons": "7", "started": "4"}, True),         # LCOURSE02-202610
-    ({"ctype": {"id": 3, "pun": "Интенсив"}, "lessons": "8", "started": "2"}, True),
-    ({"ctype": {"id": 3, "pun": "Интенсив"}, "lessons": "6", "started": "4"}, False),     # ≤ 6 занятий — без отсечки
-    ({"ctype": {"id": 7, "pun": "HEAD"}, "lessons": "16", "started": "6"}, False),        # другие типы — без отсечки
-    ({"ctype": None}, False),
+    ({"starts": "2026-10-20T16:30:00Z"}, False),                     # старт ещё впереди
+    ({"starts": "2026-10-15T09:00:00Z"}, True),                      # старт ровно сейчас
+    ({"starts": "2026-10-13T16:30:00Z"}, True),                      # старт прошёл
+    ({"starts": "2026-10-13T16:30:00Z", "started": "0"}, True),      # первое занятие сдвинули — всё равно поздно
+    ({"starts": "2026-10-20T16:30:00Z", "started": "1"}, True),      # дата старта кривая, занятие уже прошло
+    ({"starts": None}, False),                                       # даты нет и занятий нет — не отсекаем
+    ({"starts": None, "started": "2"}, True),
 ])
 def test_too_late(kw, late):
-    assert ws.too_late(prod(**kw)) is late
+    assert ws.too_late(prod(**kw), NOW) is late
 
 
-def test_no_free_seat_alert_after_last_join_lesson(monkeypatch, tmp_path):
-    w = World(monkeypatch, tmp_path, [prod(ctype={"id": 32, "pun": "Курс"}, lessons="7", started="4")],
+def test_no_free_seat_alert_after_product_start(monkeypatch, tmp_path):
+    w = World(monkeypatch, tmp_path, [prod(starts="2026-10-13T16:30:00Z", started="2")],
               [req(1, ws.WL)])
     w.run()
-    w.products[0]["enrolled"] = "29"            # отмена на середине курса
+    w.products[0]["enrolled"] = "29"            # отмена после старта
     w.run()
     assert w.sent == []
+
+
+def test_free_seat_alert_before_product_start(monkeypatch, tmp_path):
+    w = World(monkeypatch, tmp_path, [prod(starts="2026-10-20T16:30:00Z", started="0")],
+              [req(1, ws.WL)])
+    w.run()
+    w.products[0]["enrolled"] = "29"            # отмена до старта — сигнал нужен
+    w.run()
+    assert len(w.sent) == 1 and "Освободилось место" in w.sent[0]

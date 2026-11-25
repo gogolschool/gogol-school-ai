@@ -36,11 +36,8 @@ MAX_HORIZON = datetime.timedelta(days=730)  # дальше — вечные аб
 WL, NEED_PAY = 2, 14                      # Waiting List, Требуется оплата
 ENROLLED = (6, 7, 18)                     # Обучается, Прошёл, Бронь — как в limits_in_actions
 
-# До какого занятия добираем из ЛО (правило Бэллы 19.10.2026): сигнал о месте шлём, пока
-# не началось занятие N — новичок ещё успевает на него. Остальные типы — без отсечки.
-LAB_TYPES = (1,)                          # Лаборатория — до 4-го включительно
-COURSE_TYPES = (3, 22, 32)                # Интенсив, Интенсив СПБ, Курс — до 2-го, если занятий > 6
-LAST_JOIN_LAB, LAST_JOIN_COURSE, COURSE_MIN_LESSONS = 4, 2, 6
+# Докуда добираем из ЛО (правило Бэллы 25.11.2026): пока не прошла дата старта продукта.
+# Старт прошёл — место не предлагаем, независимо от типа и числа занятий.
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
@@ -50,9 +47,7 @@ MSK = datetime.timezone(datetime.timedelta(hours=3))
 
 PRODUCTS_QUERY = """
 SELECT a.id AS id, a.name AS name, a.name_for_payments AS nfp, a."limit" AS lim,
-  a.end_datetime AS ends, a.class_type AS ctype,
-  (SELECT count(1) FROM crm.actions AS l WHERE l.parent_action = a.id AND l.type = 'Занятие'
-     AND (l.class_status IS NULL OR l.class_status=>name <> 'Отменено')) AS lessons,
+  a.end_datetime AS ends, a.action_datetime AS starts,
   (SELECT count(1) FROM crm.actions AS l WHERE l.parent_action = a.id AND l.type = 'Занятие'
      AND (l.class_status IS NULL OR l.class_status=>name <> 'Отменено')
      AND l.action_datetime <= $$transaction_time) AS started,
@@ -96,22 +91,14 @@ def watched(p, now):
     return "_" not in _s(p.get("nfp"))        # иначе обрезка по «_» не попадёт в продукт
 
 
-def last_join_lesson(p):
-    """Номер занятия, на которое ещё можно прийти из ЛО; None — без отсечки."""
-    ctype = p.get("ctype")
-    ctype = ctype.get("id") if isinstance(ctype, dict) else ctype   # ссылка приходит как {id, pun}
-    ctype = int(ctype) if ctype is not None else None
-    if ctype in LAB_TYPES:
-        return LAST_JOIN_LAB
-    if ctype in COURSE_TYPES and int(p.get("lessons") or 0) > COURSE_MIN_LESSONS:
-        return LAST_JOIN_COURSE
-    return None
+def too_late(p, now):
+    """Старт продукта прошёл — место из ЛО не предлагаем.
 
-
-def too_late(p):
-    """Занятие, до которого добираем, уже началось — место из ЛО не предлагаем."""
-    n = last_join_lesson(p)
-    return n is not None and int(p.get("started") or 0) >= n
+    Дата старта — action_datetime продукта; если она не заполнена или кривая,
+    страхуемся по занятиям: хотя бы одно уже началось — тоже поздно.
+    """
+    starts = _dt(p.get("starts"))
+    return (starts is not None and starts <= now) or int(p.get("started") or 0) >= 1
 
 
 def free_seats(p, reqs):
@@ -460,7 +447,7 @@ def run(dry=False, now=None, send=None, siteapi=None):
                     save_json(STATE_FILE, state)
 
         free = free_seats(p, mine)
-        if free > 0 and free > state["free"].get(key, free) and not too_late(p):
+        if free > 0 and free > state["free"].get(key, free) and not too_late(p, now):
             say(msg_free(p, mine, free))
         state["free"][key] = free
         state["wl"][key] = sorted(r["id"] for r in mine if r["status"] == WL)
