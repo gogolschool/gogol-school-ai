@@ -1,0 +1,12 @@
+[Unit]
+Description=Лента доски «Документооборот и точка» -> топики чата Егора
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=agentbot
+WorkingDirectory=/home/agentbot/bots/docflow-feed
+EnvironmentFile=/home/agentbot/bots/egor/.env
+ExecStart=/usr/bin/python3 /home/agentbot/bots/docflow-feed/docflow_feed.py
+TimeoutStartSec=600
