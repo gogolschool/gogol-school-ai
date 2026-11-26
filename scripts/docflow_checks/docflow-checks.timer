@@ -1,0 +1,9 @@
+[Unit]
+Description=docflow-checks по будням в 10:00 МСК
+
+[Timer]
+OnCalendar=Mon..Fri 10:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

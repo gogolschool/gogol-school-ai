@@ -1,0 +1,12 @@
+[Unit]
+Description=Проверка рекламы и b2c (10:00) -> сообщения Кате в чат Егора
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=agentbot
+WorkingDirectory=/home/agentbot/bots/docflow-checks
+EnvironmentFile=/home/agentbot/bots/egor/.env
+ExecStart=/usr/bin/python3 /home/agentbot/bots/docflow-checks/docflow_checks.py
+TimeoutStartSec=900
