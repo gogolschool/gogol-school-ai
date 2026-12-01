@@ -8,11 +8,13 @@
 import datetime
 import json
 import os
+import re
 import sys
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
+import checks  # noqa: E402
 import docflow_checks as dc  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -202,3 +204,126 @@ def test_ad_notion_url_comes_from_task(rows, templates):
     links = {"ad:7": task(url="https://app.notion.com/yyy")}
     items = dc._items(TODAY, {}, links, templates)
     assert items[0][4]["notion"] == "https://app.notion.com/yyy"
+
+
+# ---------- пороги движения b2c-задач по доске ----------
+# TODAY — пятница 27.11.2026. workdays_between считает рабочие дни в (a, b].
+
+D = datetime.date
+
+
+def b2c_task(stage="оплата", company="ОТП Банк", request=None, touch=None, title="ОТП Банк/INACHE03/Пигорева"):
+    return {"id": "page-1", "url": TASK_URL, "title": title, "company": company,
+            "stage": stage, "request": request, "touch": touch}
+
+
+def test_request_without_answer_longer_than_a_day():
+    due = checks.stale_due(b2c_task(stage="запрос", request=D(2026, 11, 25)), TODAY, None)
+    assert (due["kind"], due["days"]) == ("request", 2)
+
+
+def test_request_within_a_day_is_silent():
+    """Порог Кати — ответить не позже 1 рабочего дня, вчерашний запрос ещё в сроке."""
+    assert checks.stale_due(b2c_task(stage="запрос", request=D(2026, 11, 26)), TODAY, None) is None
+
+
+def test_stage_without_touch_longer_than_three_days():
+    due = checks.stale_due(b2c_task(stage="оплата", touch=D(2026, 11, 23)), TODAY, None)
+    assert (due["kind"], due["days"]) == ("stale", 4)
+
+
+def test_three_days_without_touch_is_still_in_time():
+    assert checks.stale_due(b2c_task(stage="оплата", touch=D(2026, 11, 24)), TODAY, None) is None
+
+
+def test_upd_sent_stage_is_not_stale():
+    """Документы после УПД ведёт b2c_due по Озме — здесь молчим, иначе напомним дважды."""
+    assert checks.stale_due(b2c_task(stage="УПД отправлен", touch=D(2026, 1, 1)), TODAY, None) is None
+
+
+def test_missing_fields_ask_to_fill():
+    due = checks.stale_due(b2c_task(stage="", company="", touch=None), TODAY, None)
+    assert due["kind"] == "empty" and due["missing"] == ["компания", "этап"]
+
+
+def test_stage_in_work_without_touch_asks_to_fill():
+    due = checks.stale_due(b2c_task(stage="согласование", touch=None), TODAY, None)
+    assert due["kind"] == "empty" and "последнее касание" in due["missing"]
+
+
+def test_repeat_not_more_often_than_three_workdays():
+    t = b2c_task(stage="оплата", touch=D(2026, 11, 2))
+    assert checks.stale_due(t, TODAY, D(2026, 11, 25)) is None      # 2 рабочих дня назад — молчим
+    assert checks.stale_due(t, TODAY, D(2026, 11, 24))["kind"] == "stale"
+
+
+def test_weekend_is_silent():
+    t = b2c_task(stage="оплата", touch=D(2026, 11, 2))
+    assert checks.stale_due(t, D(2026, 11, 28), None) is None       # суббота
+
+
+def test_format_stale_has_link_days_and_stage():
+    t = b2c_task(stage="оплата", touch=D(2026, 9, 8))
+    text = checks.format_stale(t, checks.stale_due(t, TODAY, None), TASK_URL)
+    assert TASK_URL in text and "ОТП Банк/INACHE03/Пигорева" in text
+    assert "Этап «оплата»" in text and "08.09" in text and "раб. дн. без движения" in text
+
+
+def test_stale_task_goes_to_b2c_topic(rows, templates):
+    """Задача без Озма-карточки всё равно доходит до топика 🧾: ключ — id страницы Notion."""
+    rows()
+    items = dc._items(TODAY, {}, {}, templates, [b2c_task(stage="оплата", touch=D(2026, 9, 8))])
+    assert len(items) == 1
+    key, thread, text, _copy, ref, _doc = items[0]
+    assert key == "stale:page-1" and thread == dc.THREAD_B2C
+    assert ref["kind"] == "task" and ref["ozma"] is None and ref["notion"] == TASK_URL
+
+
+def test_no_stale_line_when_document_already_reminded_today(rows, templates):
+    """По ОТП Банку в проде уходило два напоминания: «оплатить до старта» и «этап без движения»."""
+    rows(b2c=[b2c_doc(amount=100000)])
+    links = {"b2c:46": task(url=TASK_URL)}
+    t = b2c_task(stage="оплата", touch=D(2026, 9, 8))
+    items = dc._items(TODAY, {}, links, templates, [t])
+    assert all(not key.startswith("stale:") for key, *_ in items)
+    assert any(key.startswith(("b2c:", "pay:")) for key, *_ in items)
+
+
+def test_stale_capped_per_day_worst_first(rows, templates):
+    """За день показываем не больше STALE_MAX задач, начиная с самых застоявшихся."""
+    rows()
+    tasks = []
+    for n, day in enumerate([1, 20, 5, 10, 15, 25, 2], start=1):
+        t = b2c_task(stage="оплата", touch=D(2026, 11, 1) + datetime.timedelta(days=day),
+                     title="задача %d" % n)
+        t["id"] = "page-%d" % n
+        tasks.append(t)
+    items = dc._items(TODAY, {}, {}, templates, tasks)
+    assert len(items) == checks.STALE_MAX
+    days = [int(re.search(r"касание \d\d\.\d\d — (\d+)", i[2]).group(1)) for i in items]
+    assert days == sorted(days, reverse=True)
+
+
+def test_notion_b2c_open_keeps_only_b2c_process(monkeypatch):
+    """Процесс проверяем у себя: и multi_select, и select, и задача чужого процесса."""
+    pages = [
+        {"id": "a", "url": "u1", "properties": {
+            "Задачи": {"type": "title", "title": [{"plain_text": "Авито/LCOURSE03/Яровая"}]},
+            dc.PROCESS_PROP: {"type": "multi_select", "multi_select": [{"name": dc.B2C_PROCESS}]},
+            dc.COMPANY_PROP: {"type": "rich_text", "rich_text": [{"plain_text": "Авито"}]},
+            dc.STAGE_PROP: {"type": "select", "select": {"name": "оплата"}},
+            dc.TOUCH_PROP: {"type": "date", "date": {"start": "2026-11-18"}},
+            dc.REQUEST_PROP: {"type": "date", "date": None}}},
+        {"id": "b", "url": "u2", "properties": {
+            "Задачи": {"type": "title", "title": [{"plain_text": "Аренда зала"}]},
+            dc.PROCESS_PROP: {"type": "multi_select", "multi_select": [{"name": "аренда"}]}}},
+        {"id": "c", "url": "u3", "properties": {
+            "Задачи": {"type": "title", "title": [{"plain_text": "Сбербанк/Русак"}]},
+            dc.PROCESS_PROP: {"type": "select", "select": {"name": dc.B2C_PROCESS}}}},
+    ]
+    monkeypatch.setattr(dc, "notion", lambda *a, **k: {"results": pages, "has_more": False})
+    got = dc.notion_b2c_open()
+    assert [t["id"] for t in got] == ["a", "c"]
+    assert got[0]["title"] == "Авито/LCOURSE03/Яровая"
+    assert got[0]["company"] == "Авито" and got[0]["touch"] == D(2026, 11, 18)
+    assert got[0]["request"] is None

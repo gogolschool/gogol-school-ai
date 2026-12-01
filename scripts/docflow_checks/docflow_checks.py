@@ -34,6 +34,10 @@ CARD_PROP = "Карточка в Озме"
 STATUS_PROP, STAGE_PROP = "Status", "Этап b2c"        # поля доски, по ним гасим напоминания
 CLOSED_STATUS = "Готово"                              # задача закрыта — напоминать нечего
 UPD_SENT_STAGE = "УПД отправлен"                      # УПД уже отправлен — гасит только УПД-напоминание
+# Поля доски для порогов движения b2c-задач (см. checks.stale_due)
+PROCESS_PROP, COMPANY_PROP = "Процессы", "Компания"
+REQUEST_PROP, TOUCH_PROP = "Дата запроса", "Последнее касание"
+B2C_PROCESS = "b2c от компаний"
 OZMA_CARD = {"ad": "https://ozma.gogol.school/views/ad/ad_contract_form?id=%d",
              "b2c": "https://ozma.gogol.school/views/reports/offer_invoice_form_v2?id=%d"}
 CLAUDE_JSON = "/home/agentbot/.claude.json"            # креды ozma MCP (Keycloak password grant)
@@ -189,6 +193,59 @@ def notion_links():
     return links
 
 
+def _title(props):
+    """Название задачи: ищем свойство типа title, а не имя «Задачи» — его могут переименовать."""
+    for prop in (props or {}).values():
+        if (prop or {}).get("type") == "title":
+            return "".join(x.get("plain_text") or "" for x in prop.get("title") or []).strip()
+    return ""
+
+
+def _text(prop):
+    return "".join(x.get("plain_text") or "" for x in (prop or {}).get("rich_text") or []).strip()
+
+
+def _date_prop(prop):
+    return _date(((prop or {}).get("date") or {}).get("start"))
+
+
+def notion_b2c_open():
+    """Открытые задачи доски с процессом «b2c от компаний» — для порогов движения.
+
+    Фильтруем по статусу на стороне Notion, а процесс проверяем здесь: поле «Процессы»
+    на доске живёт как multi_select, но при его смене на select фильтр молча вернул бы
+    ноль задач — проверка перестала бы напоминать, и никто бы этого не заметил.
+    """
+    out, cursor = [], None
+    while True:
+        body = {"page_size": 100,
+                "filter": {"property": STATUS_PROP, "status": {"does_not_equal": CLOSED_STATUS}}}
+        if cursor:
+            body["start_cursor"] = cursor
+        d = notion("POST", "/databases/%s/query" % TASKS_DB, body)
+        for p in d.get("results") or []:
+            if p.get("archived") or p.get("in_trash"):
+                continue
+            props = p.get("properties") or {}
+            raw = props.get(PROCESS_PROP) or {}
+            names = [x.get("name") for x in (raw.get("multi_select") or [])]
+            if raw.get("select"):
+                names.append((raw["select"] or {}).get("name"))
+            if B2C_PROCESS not in names:
+                continue
+            out.append({
+                "id": p["id"],
+                "url": p.get("url") or "",
+                "title": _title(props),
+                "company": _text(props.get(COMPANY_PROP)),
+                "stage": ((props.get(STAGE_PROP) or {}).get("select") or {}).get("name") or "",
+                "request": _date_prop(props.get(REQUEST_PROP)),
+                "touch": _date_prop(props.get(TOUCH_PROP))})
+        if not d.get("has_more"):
+            return out
+        cursor = d.get("next_cursor")
+
+
 def task_closed(task, upd_only=False):
     """Задача на доске закрыта и напоминать по ней не надо.
 
@@ -275,7 +332,7 @@ def save_json(path, data):
 
 # ---------- прогон ----------
 
-def _items(today, last_sent, links, templates):
+def _items(today, last_sent, links, templates, tasks=()):
     """Что отправить сегодня: [(ключ, топик, html, copy, запись для MSG_FILE)]."""
     out = []
     for c in load_ads():
@@ -312,6 +369,30 @@ def _items(today, last_sent, links, templates):
         pay = checks.pay_due(d, today, _date(last_sent.get("pay:%d" % d["id"])))
         if pay:
             out.append(("pay:%d" % d["id"], THREAD_B2C, checks.format_pay(d, pay, nurl, ozma), None, dict(ref), None))
+    # Пороги движения по доске. Идут после документов: сначала то, где есть срок и бумага,
+    # потом то, где задача просто стоит. Ключ — id страницы Notion, у Озмы его может не быть.
+    #
+    # Берём не больше STALE_MAX задач за день, самые застоявшиеся вперёд: открытых b2c-задач
+    # на доске второй десяток, и вывалить их все в один топик — значит, что их перестанут
+    # читать. Отправленные молчат STALE_REPEAT рабочих дней, поэтому остальные доходят
+    # в следующие дни сами.
+    # Задача, по которой сегодня уже ушло напоминание по документу, вторую строку не получает:
+    # «оплатить до старта» и «этап оплата без движения» — это одно и то же дело, и в топике
+    # они выглядели бы двумя разными напоминаниями.
+    already = {ref.get("notion") for _k, _th, _t, _c, ref, _d in out if ref.get("notion")}
+    stale = []
+    for t in tasks:
+        if t.get("url") in already:
+            continue
+        key = "stale:%s" % t["id"]
+        due = checks.stale_due(t, today, _date(last_sent.get(key)))
+        if due:
+            stale.append((key, t, due))
+    stale.sort(key=lambda x: (-x[2]["days"], x[1].get("title") or ""))
+    for key, t, due in stale[:checks.STALE_MAX]:
+        out.append((key, THREAD_B2C, checks.format_stale(t, due, t.get("url")), None,
+                    {"kind": "task", "id": t["id"], "ozma": None, "notion": t.get("url"),
+                     "label": t.get("title") or t.get("company") or ""}, None))
     return out
 
 
@@ -320,7 +401,7 @@ def run(today, dry_run=False):
     last_sent = state.setdefault("last_sent", {})
     with open(os.path.join(HERE, "templates.json"), encoding="utf-8") as f:
         templates = json.load(f)
-    items = _items(today, last_sent, notion_links(), templates)
+    items = _items(today, last_sent, notion_links(), templates, notion_b2c_open())
     log, failed = [], 0
     msgs = load_json(MSG_FILE, {}) if not dry_run else {}
     for key, thread, text, copy, ref, doc in items:

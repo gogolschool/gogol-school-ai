@@ -17,6 +17,17 @@ PAY_WORKDAYS = 1     # договор подписан и счёт оплаче�
 DOC_TYPES = {"Счет-оферта": "счёт-оферта", "Счёт-оферта": "счёт-оферта", "Договор": "договор",
              "По форме заказчика": "договор заказчика"}
 
+# Пороги Кати по движению b2c-задач на доске (ТЗ «Егор в чате», часть 4).
+# Считаются по полям задачи, а не по Озме: до счёта-оферты документа ещё нет,
+# а запрос и согласование уже идут — именно там задачи и теряются.
+REQUEST_WORKDAYS = 1    # первое сообщение контакту — не позже 1 рабочего дня после запроса
+STALE_WORKDAYS = 3      # этап в работе без касания дольше 3 рабочих дней
+STALE_REPEAT = 3        # повтор по той же задаче — не чаще раза в 3 рабочих дня
+STALE_MAX = 5           # сколько задач без движения показываем за один день
+REQUEST_STAGE = "запрос"
+MOVING_STAGES = ("согласование", "оплата", "подписание")
+UPD_SENT_STAGE = "УПД отправлен"   # дальше документы ведёт b2c_due по Озме
+
 
 # ---------- даты ----------
 
@@ -147,6 +158,41 @@ def pay_due(d, today, last_sent):
             "days_over": workdays_between(deadline, today) if stage == "overdue" else 0}
 
 
+def stale_due(t, today, last_sent):
+    """Открытая b2c-задача доски, по которой пора напомнить, или None.
+
+    kind:
+      request — этап «запрос» висит дольше REQUEST_WORKDAYS: контакту так и не ответили;
+      stale   — этап в работе, а «Последнее касание» старше STALE_WORKDAYS;
+      empty   — не заполнены поля, по которым считаются эти два порога.
+
+    Считаем по доске, а не по Озме: на этапах «запрос» и «согласование» документа ещё
+    нет, и b2c_due/pay_due такие задачи не видят вовсе. «Последнее касание» ведём руками
+    (и Егор по факту от человека) — last_edited_time не годится, его двигают скрипты.
+    """
+    if not is_workday(today) or last_sent == today:
+        return None
+    if last_sent and workdays_between(last_sent, today) < STALE_REPEAT:
+        return None
+    stage = (t.get("stage") or "").strip()
+    if stage == UPD_SENT_STAGE:
+        return None
+    missing = [name for name, value in (("компания", t.get("company")), ("этап", stage)) if not value]
+    if stage == REQUEST_STAGE and not t.get("request"):
+        missing.append("дата запроса")
+    if stage in MOVING_STAGES and not t.get("touch"):
+        missing.append("последнее касание")
+    if missing:
+        return {"kind": "empty", "missing": missing, "days": 0, "since": None}
+    if stage == REQUEST_STAGE:
+        days = workdays_between(t["request"], today)
+        return {"kind": "request", "days": days, "since": t["request"]} if days > REQUEST_WORKDAYS else None
+    if stage in MOVING_STAGES:
+        days = workdays_between(t["touch"], today)
+        return {"kind": "stale", "days": days, "since": t["touch"]} if days > STALE_WORKDAYS else None
+    return None
+
+
 # ---------- сообщения ----------
 
 def first_name(who):
@@ -247,4 +293,23 @@ def format_pay(d, due, notion_url, ozma_url):
             _dm(start), _dm(dl), what, due["days_over"])
     if due.get("promised"):
         body += " · в Озме оплата обещана на " + _dm(due["promised"])
+    return head + "\n" + body
+
+
+STALE_EMOJI = {"request": "📨", "stale": "⏳", "empty": "❓"}
+
+
+def format_stale(t, due, notion_url):
+    """Строка про b2c-задачу без движения. Заголовок — название задачи: в нём уже и компания,
+    и код продукта, и фамилия, а Озма-карточки у таких задач может не быть вовсе."""
+    title = t.get("title") or t.get("company") or "задача без названия"
+    head = STALE_EMOJI[due["kind"]] + " " + (_a(notion_url, title) if notion_url else html.escape(title))
+    stage = t.get("stage") or ""
+    if due["kind"] == "request":
+        body = "Запрос от %s — %d раб. дн. без ответа" % (_dm(due["since"]), due["days"])
+    elif due["kind"] == "stale":
+        body = "Этап «%s» · касание %s — %d раб. дн. без движения" % (
+            html.escape(stage), _dm(due["since"]), due["days"])
+    else:
+        body = "Не заполнено: " + html.escape(", ".join(due["missing"])) + " — заполнить?"
     return head + "\n" + body
