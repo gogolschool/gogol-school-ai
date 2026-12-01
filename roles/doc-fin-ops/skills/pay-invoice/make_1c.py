@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Файл платёжек для импорта в Точку (формат 1С, 1CClientBankExchange 1.03).
 
-Плательщик по умолчанию — ООО «Гоголь Школа», счёт в Точке; "payer": "ip" —
-ИП Ромашко, счёт в Сбере (файл грузится в СберБизнес). Вход — JSON:
+Реквизиты плательщиков берутся из файла вне репозитория —
+~/.config/gs-pay-invoice/payers.json (другой путь — в PAY_INVOICE_PAYERS),
+образец полей рядом в payers.example.json. Ключ плательщика по умолчанию "ooo",
+"payer": "ip" — второй плательщик. Вход — JSON:
 
 {
   "date": "10.11.2026",                  # дата платёжек, по умолчанию сегодня
@@ -38,20 +40,39 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from requisites import account_key_ok, inn_ok, is_budget_account  # noqa: E402
 
-PAYERS = {
-    'ooo': {
-        'name': 'ООО "ГОГОЛЬ ШКОЛА"', 'inn': '9709053471', 'kpp': '770901001',
-        'account': '40702810601500051355', 'bik': '044525104',
-        'korr': '30101810745374525104', 'bank': 'ООО "Банк Точка"', 'bank_city': 'Г. МОСКВА',
-        'receiver': 'Банк Точка',
-    },
-    'ip': {
-        'name': 'ИП Ромашко Илья Геннадьевич', 'inn': '773006544817', 'kpp': '',
-        'account': '40802810438000016204', 'bik': '044525225',
-        'korr': '30101810400000000225', 'bank': 'ПАО Сбербанк', 'bank_city': 'Г. МОСКВА',
-        'receiver': 'СберБизнес',
-    },
-}
+PAYERS_PATH = os.environ.get(
+    'PAY_INVOICE_PAYERS',
+    os.path.expanduser('~/.config/gs-pay-invoice/payers.json'),
+)
+PAYER_FIELDS = ('name', 'inn', 'kpp', 'account', 'bik', 'korr', 'bank', 'bank_city', 'receiver')
+
+
+def load_payers(path=None):
+    """Реквизиты плательщиков — из файла вне репозитория (он публичный).
+
+    Образец полей — payers.example.json рядом с этим скриптом.
+    """
+    path = path or PAYERS_PATH
+    try:
+        with open(path, encoding='utf-8') as f:
+            payers = json.load(f)
+    except FileNotFoundError:
+        sys.exit(
+            f'нет файла с реквизитами плательщиков: {path}\n'
+            'заполни его по образцу payers.example.json (права 600) '
+            'или укажи другой путь в PAY_INVOICE_PAYERS'
+        )
+    except json.JSONDecodeError as e:
+        sys.exit(f'{path}: не читается как JSON — {e}')
+    if not isinstance(payers, dict) or not payers:
+        sys.exit(f'{path}: ожидался объект «ключ плательщика → реквизиты»')
+    for key, p in payers.items():
+        if not isinstance(p, dict):
+            sys.exit(f'{path}: плательщик {key} описан не объектом')
+        missing = [f for f in PAYER_FIELDS if f not in p]
+        if missing:
+            sys.exit(f'{path}: у плательщика {key} нет полей: {", ".join(missing)}')
+    return payers
 
 
 def account_ok(account, bik):
@@ -117,7 +138,11 @@ def main():
             print(f'платёж {i}: {e}', file=sys.stderr)
         sys.exit(1)
 
-    a = PAYERS[data.get('payer', 'ooo')]
+    payers = load_payers()
+    key = data.get('payer', 'ooo')
+    if key not in payers:
+        sys.exit(f'плательщик {key!r} не описан в {PAYERS_PATH}; есть: {", ".join(sorted(payers))}')
+    a = payers[key]
     lines = ['1CClientBankExchange', 'ВерсияФормата=1.03', 'Кодировка=Windows',
              'Отправитель=Бухгалтерия', f'Получатель={a["receiver"]}',
              f'ДатаСоздания={d}', 'ВремяСоздания=12:00:00',
