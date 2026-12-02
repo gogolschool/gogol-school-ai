@@ -1008,6 +1008,19 @@ SELECT id FROM ... ORDER BY id LIMIT 50 OFFSET 50
 
 Для именованных view (`named_view_query`) лимит тот же, пагинация через параметр `offset`.
 
+### 4. Аргументы именованной вью передаются в `params`, не в `args`
+
+У вью с аргументами (`{$month int, $year int, $master reference(base.people)}`) значения в MCP-вызове `named_view_query` кладутся **только** в поле `params`:
+
+```
+named_view_query { schema: "analytics", view_name: "masters_time_for_lessons_total",
+                   params: {"month": 11, "year": 2026, "master": 0} }
+```
+
+Любое другое имя поля (`args`, `arguments`, `view_params`) **молча игнорируется** — вью исполняется без аргументов и Озма отвечает `month: invalid value`. Ошибка выглядит как сломанная вью, хотя дело в вызове. Если видишь `<аргумент>: invalid value` — первым делом проверь, что аргументы лежат в `params`.
+
+Нули — это «без фильтра»: `month = 0 AND year = 0` отдаёт все месяцы, `master = 0` — всех мастеров. Какие аргументы у вью и есть ли они вообще — смотреть через `get_user_view_query` (первые строки запроса) или `named_view_info`.
+
 ---
 
 *Конец документации*
