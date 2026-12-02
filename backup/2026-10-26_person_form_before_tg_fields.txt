@@ -1,8 +1,0 @@
-base.person_form (id 87) до добавления telegram_id / telegram_nick, 26.10.2026.
-Правка: после блока «telegram @{ form_block = 0, }» вставлены telegram_id и telegram_nick.
-Откат: убрать эти два поля (from_text = вставленный кусок, to_text = '').
-Полный текст запроса до правки — в выводе get_user_view_query этой сессии; ключевой фрагмент:
-    telegram @{
-        form_block = 0,
-    },
-    "date_of_birth" @{

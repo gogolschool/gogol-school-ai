@@ -1,5 +1,0 @@
-crm.requests_table_all (view id 159), колонка bought_other «Купил» — до правки 27.10.2026:
-
-       AND afc.request_status IN (6, 7, 9, 19)) AS bought_other @{
-
-После: IN (6, 7, 19) — убран статус 9 «Отмена» (просьба Бэллы).
