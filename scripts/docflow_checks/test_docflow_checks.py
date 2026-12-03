@@ -63,9 +63,16 @@ def ad_contract(contract_id=7):
 @pytest.fixture
 def rows(monkeypatch):
     """Подменяем Озму: по умолчанию один просроченный счёт-оферта и один рекламный договор."""
-    def use(ads=(), b2c=()):
+    def use(ads=(), b2c=(), b2b=(), upd=None, saby_fails=False):
         monkeypatch.setattr(dc, "load_ads", lambda: list(ads))
         monkeypatch.setattr(dc, "load_b2c", lambda: list(b2c))
+        monkeypatch.setattr(dc, "load_b2b", lambda: list(b2b))
+
+        def saby(today):
+            if saby_fails:
+                raise RuntimeError("СБИС лежит")
+            return dict(upd or {})
+        monkeypatch.setattr(dc, "saby_upd_sent", saby)
     return use
 
 
@@ -212,9 +219,12 @@ def test_ad_notion_url_comes_from_task(rows, templates):
 D = datetime.date
 
 
-def b2c_task(stage="оплата", company="ОТП Банк", request=None, touch=None, title="ОТП Банк/INACHE03/Пигорева"):
+def b2c_task(stage="оплата", company="ОТП Банк", request=None, touch=None, title="ОТП Банк/INACHE03/Пигорева",
+             sent=None, signed=None, way="", process=None, product=None):
     return {"id": "page-1", "url": TASK_URL, "title": title, "company": company,
-            "stage": stage, "request": request, "touch": touch}
+            "stage": stage, "request": request, "touch": touch,
+            "process": process or dc.B2C_PROCESS, "sent": sent, "signed": signed, "way": way,
+            "product": product}
 
 
 def test_request_without_answer_longer_than_a_day():
@@ -304,7 +314,7 @@ def test_stale_capped_per_day_worst_first(rows, templates):
     assert days == sorted(days, reverse=True)
 
 
-def test_notion_b2c_open_keeps_only_b2c_process(monkeypatch):
+def test_notion_open_tasks_keeps_b2c_and_b2b(monkeypatch):
     """Процесс проверяем у себя: и multi_select, и select, и задача чужого процесса."""
     pages = [
         {"id": "a", "url": "u1", "properties": {
@@ -322,8 +332,288 @@ def test_notion_b2c_open_keeps_only_b2c_process(monkeypatch):
             dc.PROCESS_PROP: {"type": "select", "select": {"name": dc.B2C_PROCESS}}}},
     ]
     monkeypatch.setattr(dc, "notion", lambda *a, **k: {"results": pages, "has_more": False})
-    got = dc.notion_b2c_open()
+    got = dc.notion_open_tasks()
     assert [t["id"] for t in got] == ["a", "c"]
+    assert got[0]["process"] == dc.B2C_PROCESS
     assert got[0]["title"] == "Авито/LCOURSE03/Яровая"
     assert got[0]["company"] == "Авито" and got[0]["touch"] == D(2026, 11, 18)
     assert got[0]["request"] is None
+
+
+# ---------- оплата: факт, а не дата из карточки ----------
+
+def pay_doc(**kw):
+    """Программа началась 01.11, срок оплаты был 30.10 — на 27.11 просрочено."""
+    d = {"id": 54, "company": "СофтЛайн", "student": "Крутько Иван", "doc_type": "Счет-оферта",
+         "amount": 200000.0, "start": D(2026, 11, 1), "signed_doc_url": None,
+         "pay_date": None, "request": 1, "paid": 0.0}
+    d.update(kw)
+    return d
+
+
+def test_будущая_дата_оплаты_не_считается_оплатой():
+    """У Софтлайна в карточке стоит 18.12 как срок — денег нет, напоминать надо."""
+    due = checks.pay_due(pay_doc(pay_date=D(2026, 12, 18)), TODAY, None)
+    assert due and due["stage"] == "overdue" and due["paid"] == 0.0
+
+
+def test_прошедшая_дата_оплаты_без_проводок_тоже_не_оплата():
+    due = checks.pay_due(pay_doc(pay_date=D(2026, 11, 10)), TODAY, None)
+    assert due and due["stage"] == "overdue"
+
+
+def test_срок_оплаты_прошёл_а_старт_ещё_впереди():
+    """Софтлайн: срок 18.12, программа с января. Молчать до января нельзя."""
+    d = pay_doc(pay_date=D(2026, 12, 18), start=D(2027, 1, 20))
+    assert checks.pay_due(d, D(2026, 12, 18), None) is None
+    due = checks.pay_due(d, D(2026, 12, 21), None)
+    assert due and due["stage"] == "promise" and due["deadline"] == D(2026, 12, 18)
+    text = checks.format_pay(d, due, None, "ozma")
+    assert "Срок оплаты в карточке был 18.12" in text and "20.01" in text
+    assert text.count("18.12") == 1
+
+
+def test_срок_оплаты_прошёл_но_деньги_пришли():
+    d = pay_doc(pay_date=D(2026, 12, 18), start=D(2027, 1, 20), paid=200000.0)
+    assert checks.pay_due(d, D(2026, 12, 21), None) is None
+
+
+def test_проводки_на_полную_сумму_гасят_напоминание():
+    assert checks.pay_due(pay_doc(paid=200000.0, pay_date=D(2026, 12, 18)), TODAY, None) is None
+
+
+def test_частичная_оплата_напоминает_и_называет_сумму():
+    due = checks.pay_due(pay_doc(paid=50000.0), TODAY, None)
+    assert due
+    text = checks.format_pay(pay_doc(paid=50000.0), due, None, "ozma")
+    assert "пришло 50 000 ₽ из 200 000 ₽" in text
+
+
+def test_без_заявки_верим_дате_в_карточке():
+    """Проверить факт нечем — иначе будем звать Катю по оплаченному."""
+    assert checks.pay_due(pay_doc(request=None, pay_date=D(2026, 11, 10)), TODAY, None) is None
+    assert checks.pay_due(pay_doc(request=None, pay_date=D(2026, 12, 18)), TODAY, None)
+
+
+def test_текст_оплаты_говорит_что_проводок_нет():
+    d = pay_doc(pay_date=D(2026, 12, 18))
+    text = checks.format_pay(d, checks.pay_due(d, TODAY, None), None, "ozma")
+    assert "оплат по этому документу нет" in text and "срок оплаты 18.12" in text
+
+
+# ---------- закрывающие отправлены, а подписанных нет ----------
+
+def test_эдо_молчит_первую_неделю_и_потом_напоминает():
+    assert checks.sign_due(b2c_task(sent=D(2026, 11, 25), way="ЭДО"), TODAY, None) is None
+    due = checks.sign_due(b2c_task(sent=D(2026, 11, 20), way="ЭДО"), TODAY, None)
+    assert (due["kind"], due["days"]) == ("edo", 7)
+
+
+def test_почта_спрашивает_получили_через_пять_дней():
+    due = checks.sign_due(b2c_task(sent=D(2026, 11, 22), way="почта"), TODAY, None)
+    assert due["kind"] == "post"
+    assert "Получили?" in checks.format_sign(b2c_task(), due, TASK_URL)
+
+
+def test_способ_не_указан_спрашиваем_чем_отправляли():
+    due = checks.sign_due(b2c_task(sent=D(2026, 11, 1)), TODAY, None)
+    assert due["kind"] == "unknown"
+    assert "способ не указан" in checks.format_sign(b2c_task(), due, TASK_URL)
+
+
+def test_подписанные_получены_гасят_напоминание():
+    assert checks.sign_due(b2c_task(sent=D(2026, 10, 12), signed=D(2026, 10, 20), way="ЭДО"),
+                           TODAY, None) is None
+
+
+def test_повтор_по_подписи_раз_в_неделю():
+    t = b2c_task(sent=D(2026, 10, 12), way="ЭДО")
+    assert checks.sign_due(t, TODAY, D(2026, 11, 24)) is None
+    assert checks.sign_due(t, TODAY, D(2026, 11, 19))
+
+
+def test_напоминание_про_подпись_уходит_в_топик_процесса(rows, templates):
+    rows()
+    t = b2c_task(stage="УПД отправлен", sent=D(2026, 10, 12), way="ЭДО", process=dc.B2B_PROCESS)
+    items = dc._items(TODAY, {}, {}, templates, [t])
+    assert [(i[0], i[1]) for i in items] == [("sign:page-1", dc.THREAD_B2B)]
+
+
+def test_задача_с_подписью_не_получает_ещё_и_строку_про_застой(rows, templates):
+    rows()
+    t = b2c_task(stage="оплата", touch=D(2026, 9, 8), sent=D(2026, 10, 12), way="ЭДО")
+    keys_got = keys(dc._items(TODAY, {}, {}, templates, [t]))
+    assert keys_got == {"sign:page-1"}
+
+
+# ---------- задача на доске, которой нет ----------
+
+def test_задачи_нет_создаём_и_даём_ссылку(rows, templates):
+    rows(b2c=[b2c_doc()])
+    made = []
+
+    def make(d, stage):
+        made.append((d["id"], stage))
+        return "https://app.notion.com/p/new"
+    items = dc._items(TODAY, {}, {}, templates, [], make_task=make)
+    assert made == [(46, "оплата")]                  # оплат по документу нет
+    text = items[0][2]
+    assert "Задачи на доске не было — создала: https://app.notion.com/p/new" in text
+    assert "задача в Notion не связана" not in text
+
+
+def test_задача_уже_есть_не_создаём(rows, templates, monkeypatch):
+    rows(b2c=[b2c_doc()])
+    links = {"b2c:46": {"id": "page-1", "url": TASK_URL, "status": "В работе", "stage": None}}
+
+    def make(d, stage):
+        raise AssertionError("создавать не надо")
+    items = dc._items(TODAY, {}, links, templates, [], make_task=make)
+    assert items and "Задачи на доске не было" not in items[0][2]
+
+
+def test_заголовок_задачи_как_у_ручных():
+    d = {"company": "АльфаСтрахование", "product": "HEAD11 Голова", "student": "Гусарова Екатерина"}
+    assert dc.b2c_task_title(d) == "АльфаСтрахование/HEAD11/Гусарова"
+
+
+# ---------- b2b: одна сводка про УПД ----------
+
+def b2b_contract(**kw):
+    c = {"id": 203, "number": "26/11/17-1", "company_name": "Брук Продакшн", "org": "Брук Продакшн",
+         "amount": 800000.0, "product": 12744, "product_name": "Сбер — команда Джангира",
+         "pay_date": None, "folder": None, "product_dt": None, "inn": "7729458296",
+         "executor": "ООО",
+         "pl_end": None, "last_lesson": "2026-11-19T06:30:00Z"}
+    c.update(kw)
+    return c
+
+
+def test_b2b_сводка_одним_сообщением_в_топик(rows, templates):
+    rows(b2b=[b2b_contract(), b2b_contract(id=204, number="26/12/02-1", product=12751,
+                                           last_lesson="2026-12-08T14:00:00Z")])
+    t = b2c_task(process=dc.B2B_PROCESS, product=12744, title="Брук Продакшн (Сбер)/19.11.26",
+                 stage="обучение", touch=TODAY)
+    items = dc._items(TODAY, {}, {}, templates, [t])
+    assert [(i[0], i[1]) for i in items] == [("b2b:digest", dc.THREAD_B2B)]
+    text = items[0][2]
+    assert "УПД по b2b: 1 договор" in text          # второй договор ещё не закончился
+    assert TASK_URL in text and "800 000 ₽" in text
+
+
+def test_b2b_договор_без_задачи_попадает_в_сводку_с_пометкой(rows, templates):
+    rows(b2b=[b2b_contract()])
+    text = dc._items(TODAY, {}, {}, templates, [])[0][2]
+    assert "задачи на доске нет" in text
+
+
+def test_b2b_отправленные_закрывающие_убирают_договор_из_сводки(rows, templates):
+    rows(b2b=[b2b_contract()])
+    t = b2c_task(process=dc.B2B_PROCESS, product=12744, sent=TODAY)
+    assert keys(dc._items(TODAY, {}, {}, templates, [t])) == set()
+
+
+def test_b2b_упд_в_сбисе_убирает_договор_из_сводки(rows, templates):
+    """03.12.2026 поле «отправлены» было пусто у всех 26, а в СБИС УПД лежали по 16."""
+    rows(b2b=[b2b_contract()], upd={("7729458296", 800000.0): {"number": "19/11/0001",
+                                                               "date": "19.11.2026"}})
+    assert keys(dc._items(TODAY, {}, {}, templates, [])) == set()
+
+
+def test_b2b_старый_упд_с_той_же_суммой_не_закрывает(rows, templates):
+    """У ЦУ по сумме 353 934 ₽ есть УПД от 11.04, а программа кончилась 12.09 — другая сделка."""
+    rows(b2b=[b2b_contract()], upd={("7729458296", 800000.0): {"number": "11/04/0001",
+                                                               "date": "11.04.2026"}})
+    assert keys(dc._items(TODAY, {}, {}, templates, [])) == {"b2b:digest"}
+
+
+def test_b2b_упд_в_день_последнего_занятия_закрывает(rows, templates):
+    rows(b2b=[b2b_contract()], upd={("7729458296", 800000.0): {"number": "19/11/0001",
+                                                               "date": "19.11.2026"}})
+    assert keys(dc._items(TODAY, {}, {}, templates, [])) == set()
+
+
+def test_b2b_упд_другого_договора_того_же_инн_не_закрывает(rows, templates):
+    """У КРОКа и «Атона» по три договора на одного контрагента — различает только сумма."""
+    rows(b2b=[b2b_contract()], upd={("7729458296", 250000.0): {"number": "8/10/0001",
+                                                               "date": "08.10.2026"}})
+    assert keys(dc._items(TODAY, {}, {}, templates, [])) == {"b2b:digest"}
+
+
+def test_b2b_программа_до_2027_в_сводку_не_попадает(rows, templates):
+    """Лаборатория «Атона»: занятия заведены до ноября, программа — до сентября 2027."""
+    rows(b2b=[b2b_contract(pl_end="2027-09-06")])
+    assert keys(dc._items(TODAY, {}, {}, templates, [])) == set()
+
+
+def test_сбис_не_ответил_сводку_пропускаем_а_остальное_шлём(rows, templates):
+    rows(ads=[ad_contract()], b2b=[b2b_contract()], saby_fails=True)
+    assert keys(dc._items(TODAY, {}, {}, templates, [])) == {"ad:7"}
+
+
+def test_b2b_исполнитель_ип_помечен_вопросом(rows, templates):
+    """У ИП Ромашко ЭДО не подключён — его УПД в СБИС не появится никогда."""
+    rows(b2b=[b2b_contract(executor="ИП")])
+    text = dc._items(TODAY, {}, {}, templates, [])[0][2]
+    assert "исполнитель ИП, в ЭДО не видно" in text
+
+
+def test_b2b_неподписанный_упд_без_задачи_попадает_во_вторую_часть(rows, templates, monkeypatch):
+    """У КРОКа УПД на 700 000 ₽ висел без подписи 57 дней: задачи нет, sign_due его не видит."""
+    rows(b2b=[b2b_contract()], upd={("7729458296", 800000.0): {"number": "19/11/0001",
+                                                               "date": "19.11.2026",
+                                                               "id": "doc-1"}})
+    monkeypatch.setattr(dc, "saby_signed_at", lambda doc_id: None)
+    monkeypatch.setattr(dc, "_signed", {})
+    text = dc._items(TODAY, {}, {}, templates, [])[0][2]
+    assert "Отправлены, но не подписаны" in text
+    assert "19/11/0001" in text and "Договоров без УПД нет" in text
+
+
+def test_b2b_подписанный_упд_без_задачи_молчит(rows, templates, monkeypatch):
+    rows(b2b=[b2b_contract()], upd={("7729458296", 800000.0): {"number": "19/11/0001",
+                                                               "date": "19.11.2026",
+                                                               "id": "doc-1"}})
+    monkeypatch.setattr(dc, "saby_signed_at", lambda doc_id: D(2026, 11, 25))
+    monkeypatch.setattr(dc, "_signed", {})
+    assert keys(dc._items(TODAY, {}, {}, templates, [])) == set()
+
+
+def test_b2b_закрытая_задача_это_не_отсутствие_задачи(rows, templates):
+    """У АРД-Отеля и SoftLine задачи закрыты: сводка писала «задачи на доске нет»."""
+    rows(b2b=[b2b_contract()])
+    text = dc._items(TODAY, {}, {}, templates, [], known_products={12744})[0][2]
+    assert "задачи на доске нет" not in text
+
+
+def test_b2b_неподписанный_упд_с_закрытой_задачей_молчит(rows, templates, monkeypatch):
+    rows(b2b=[b2b_contract()], upd={("7729458296", 800000.0): {"number": "19/11/0001",
+                                                               "date": "19.11.2026",
+                                                               "id": "doc-1"}})
+    monkeypatch.setattr(dc, "saby_signed_at", lambda doc_id: None)
+    monkeypatch.setattr(dc, "_signed", {})
+    assert keys(dc._items(TODAY, {}, {}, templates, [], known_products={12744})) == set()
+
+
+def test_подпись_читается_по_входящей_редакции(monkeypatch):
+    """Направление в СБИС — «Входящая», дата подписи — дата редакции титула покупателя."""
+    doc = {"Документ": {"Вложение": [
+        {"Тип": "УпдСчфДоп", "Редакция": {"ДатаВремя": "10.10.2026 09.00.00", "Актуален": "Да"}},
+        {"Тип": "УпдСчфДопПокуп", "Подпись": [{"Направление": "Входящая"}],
+         "Редакция": [{"ДатаВремя": "20.10.2026 15.42.11", "Актуален": "Да"}]}]}}
+    monkeypatch.setattr(dc, "_saby", lambda m, p: doc)
+    assert dc.saby_signed_at("doc-1") == D(2026, 10, 20)
+
+
+def test_исходящая_подпись_не_считается_подписью_контрагента(monkeypatch):
+    """Свой титул тоже подписан — но это наша подпись, а не контрагента."""
+    doc = {"Документ": {"Вложение": [
+        {"Тип": "УпдСчфДопПокуп", "Подпись": [{"Направление": "Исходящая"}],
+         "Редакция": {"ДатаВремя": "20.10.2026 15.42.11"}}]}}
+    monkeypatch.setattr(dc, "_saby", lambda m, p: doc)
+    assert dc.saby_signed_at("doc-1") is None
+
+
+def test_b2b_сводка_уходит_раз_в_день(rows, templates):
+    rows(b2b=[b2b_contract()])
+    assert dc._items(TODAY, {"b2b:digest": TODAY.isoformat()}, {}, templates, []) == []

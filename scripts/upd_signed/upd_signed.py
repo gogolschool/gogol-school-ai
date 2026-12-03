@@ -43,6 +43,10 @@ SABY_CRED = os.path.expanduser("~/.config/saby-mcp/credentials.json")
 SABY_SESSION = os.path.expanduser("~/.config/saby-mcp/session")
 DOC_TYPE = "ДокОтгрИсх"                 # исходящая отгрузка, она же УПД
 PAGE = 200                              # максимум СБИС
+# Сколько назад смотрим список исходящих УПД (по дате документа, не подписи): документ
+# старше окна бот не увидит вовсе, даже если подпись пришла вчера. Полгода хватает
+# с запасом — самое долгое подписание у нас 53 дня (УЦ «Бюджет»), — но если понадобится
+# разобрать более старое, окно поднимается переменной UPD_WINDOW_DAYS без правки кода.
 WINDOW_DAYS = int(os.environ.get("UPD_WINDOW_DAYS", "180"))
 # Про ненайденное зовём человека только по свежему: счета-оферты в Озме начинаются с 03.2026,
 # и УПД старше этого всё равно разбирают аудитом, а не отбивкой в чат.
@@ -164,10 +168,16 @@ def _session():
 
 
 def saby(method, params):
-    """Команда СБИС под кэшированной сессией; 401 — входим заново (сессия живёт недолго)."""
+    """Команда СБИС под кэшированной сессией; 401 — входим заново (сессия живёт недолго).
+
+    После 401 именно входим заново, а не перечитываем файл: раньше `_session()` снова брал из
+    него ту же протухшую сессию, и прогон падал «не принял сессию даже после входа заново»,
+    хотя входа заново и не было.
+    """
     for attempt in (1, 2):
         try:
-            return _saby_rpc(SABY + "/service/?srv=1", method, params, _session())
+            return _saby_rpc(SABY + "/service/?srv=1", method, params,
+                             _saby_login() if attempt == 2 else _session())
         except Unauthorized:
             _sid["value"] = ""
             if attempt == 2:
@@ -199,7 +209,7 @@ def saby_file(url, tries=4):
 
 
 def list_upd(window_days=None, number=None):
-    """Исходящие УПД за окно (по дате документа). Окно — на год: подписать могут и спустя полгода."""
+    """Исходящие УПД за окно (по дате документа) — см. WINDOW_DAYS."""
     days = WINDOW_DAYS if window_days is None else window_days
     today = datetime.datetime.now(MSK).date()
     flt = {"Тип": DOC_TYPE,
@@ -670,12 +680,20 @@ def handle(upd, full, invoices, tasks, disk, dry, again=False):
                    "pending": None if disk_info else "folder"}}
 
 
-def handle_annulled(upd, inv, task, dry):
-    if task and not dry:
-        notion("PATCH", "/pages/%s" % task["id"], {"properties": task_reopen()})
-    return ("%s: УПД %s аннулирован, задача открыта заново" % (
+def handle_annulled(upd, inv, task, dry, annul=None):
+    """Аннулировали после закрытия: задачу открываем заново и снимаем ссылку на УПД в Озме.
+
+    Без второго шага напоминания 10:00 по этому документу молчат (их гасит upd_url), и
+    задача про настоящий, исправленный УПД больше никому не попадается.
+    """
+    if not dry:
+        if task:
+            notion("PATCH", "/pages/%s" % task["id"], {"properties": task_reopen()})
+        if inv and inv.get("upd_url"):
+            ozma_set("reports", "offer_invoices", inv["id"], {"upd_url": None})
+    return ("%s: УПД %s аннулирован, задача открыта заново, upd_url снят" % (
         (inv or {}).get("company") or upd["company"], upd["number"]),
-        rules.format_annulled(upd, inv, task))
+        rules.format_annulled(upd, inv, task, annul))
 
 
 def run(dry=False, catch_up=False, only=None, limit=None, verbose=False):
@@ -714,12 +732,12 @@ def run(dry=False, catch_up=False, only=None, limit=None, verbose=False):
 
         full = read_upd(key) or {}
         sig = rules.signature(full)
-        annul = rules.is_annulled(full)
+        annul = rules.annulment(full)
 
         if annul and known.get("closed"):
             inv, _how, _why = rules.match_invoice(dict(facts, basis=basis_of(full)), invoices)
             task = tasks.get("b2c:%d" % inv["id"]) if inv else None
-            line, text = handle_annulled(facts, inv, task, dry)
+            line, text = handle_annulled(facts, inv, task, dry, annul)
             log.append(line)
             if verbose and text:
                 log.append("    " + text.replace("\n", "\n    "))

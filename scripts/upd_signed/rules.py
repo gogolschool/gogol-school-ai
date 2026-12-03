@@ -24,6 +24,8 @@ BUYER_TITLES = ("УпдСчфДопПокуп", "УпдДопПокуп")      #
 SELLER_TITLES = ("УпдСчфДоп", "УпдДоп")               # наш титул, из него берём основание
 ANNULLED = "Аннулирован по соглашению"
 ANNUL_WAIT = "Ожидает аннулирования"
+ANNUL_ATTACH = "АннулПредлож"                         # «Соглашение об аннулировании электронного документа»
+ANNUL_RE = re.compile("ннулиров", re.I)               # «Запрос на аннулирование», «Отправка соглашения…»
 INCOMING = "Входящая"
 
 # ---------- даты ----------
@@ -54,13 +56,38 @@ def state_of(doc):
     return (st or {}).get("Название") if isinstance(st, dict) else (st or "")
 
 
+def annulment(doc):
+    """Аннулирование документа: {«at», «why», «accepted»} или None.
+
+    Состояние документа для этого не годится так же, как и для подписи: у УПД 5/10/0001,
+    по которому мы 12.10.2026 отправили соглашение об аннулировании («неверно указан НДС»),
+    состояние так и осталось «Выполнение завершено успешно» — и проверка 03.12 закрыла по
+    его подписи задачу, которую закрывать было нельзя. Признак — служебное вложение
+    «Соглашение об аннулировании» (АннулПредлож) или событие со словом «аннулирование».
+
+    Принято аннулирование или только предложено — для нас одно и то же: подпись такого
+    документа ничего не доказывает, задачу по ней закрывать нельзя. Разницу отдаём в
+    «accepted», чтобы честно написать это в чат.
+    """
+    events = [e for e in doc.get("Событие") or [] if ANNUL_RE.search((e or {}).get("Название") or "")]
+    marked = bool(events) or bool(attachments(doc, (ANNUL_ATTACH,)))
+    st = state_of(doc)
+    if not marked and st not in (ANNULLED, ANNUL_WAIT):
+        return None
+    at = max((parse_dt(e.get("ДатаВремя")) for e in events), default=None,
+             key=lambda d: d or datetime.datetime.min)
+    why = next((e.get("Комментарий") for e in events if (e.get("Комментарий") or "").strip()), "")
+    return {"at": at, "why": (why or "").strip(), "accepted": st == ANNULLED}
+
+
 def is_annulled(doc):
-    """Документ аннулирован по соглашению сторон — подписания больше нет."""
-    return state_of(doc) == ANNULLED
+    """Аннулирован или аннулирование уже запрошено — в обоих случаях подпись не в счёт."""
+    return annulment(doc) is not None
 
 
 def annul_pending(doc):
-    return state_of(doc) == ANNUL_WAIT
+    a = annulment(doc)
+    return bool(a) and not a["accepted"]
 
 
 def rev_dt(obj):
@@ -460,15 +487,21 @@ def format_orphan(upd, why):
     ])
 
 
-def format_annulled(upd, invoice, task):
+def format_annulled(upd, invoice, task, annul=None):
     title = (task or {}).get("title") or (invoice or {}).get("company") or "задача"
     second = _a(task["url"], title) if (task or {}).get("url") else html.escape(title)
-    return "\n".join([
-        "♻️ %s: УПД № %s аннулирован" % (
-            html.escape((invoice or {}).get("company") or upd.get("company") or "контрагент"),
-            html.escape(upd.get("number") or "?")),
-        "",
-        second,
-        "Задача была закрыта по подписанию — открыла заново, этап вернула на «подписание».",
-        "Файл на Диске оставила, в названии пометила «аннулирован».",
-    ])
+    accepted = (annul or {}).get("accepted")
+    head = "♻️ %s: УПД № %s %s" % (
+        html.escape((invoice or {}).get("company") or upd.get("company") or "контрагент"),
+        html.escape(upd.get("number") or "?"),
+        "аннулирован" if accepted else "аннулируется")
+    when = dmy((annul or {}).get("at"))
+    why = (annul or {}).get("why") or ""
+    line = ("Аннулирование принято" if accepted else "Соглашение об аннулировании отправлено") + \
+        ((" " + when) if when else "")
+    if why:
+        line += ": " + html.escape(why)
+    return "\n".join([head, "", second, line,
+                       "Задача была закрыта по подписанию — открыла заново, этап вернула на «подписание».",
+                       "Ссылку на УПД в карточке Озмы убрала, иначе напоминания 10:00 по нему молчат.",
+                       "Файл на Диске оставила, в названии пометила «аннулирован»."])
