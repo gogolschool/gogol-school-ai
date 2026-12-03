@@ -1,0 +1,13 @@
+[Unit]
+Description=Подписание УПД в ЭДО -> Диск, Notion и отбивка в чат Егора
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=agentbot
+WorkingDirectory=/home/agentbot/bots/upd-signed
+EnvironmentFile=/home/agentbot/bots/egor/.env
+EnvironmentFile=/home/agentbot/bots/upd-signed/.env
+ExecStart=/usr/bin/python3 /home/agentbot/bots/upd-signed/upd_signed.py
+TimeoutStartSec=1800

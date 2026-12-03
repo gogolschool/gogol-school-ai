@@ -1,0 +1,9 @@
+[Unit]
+Description=upd-signed по будням каждые два часа с 10:00 до 20:00 МСК
+
+[Timer]
+OnCalendar=Mon..Fri 10,12,14,16,18,20:05
+Persistent=false
+
+[Install]
+WantedBy=timers.target
