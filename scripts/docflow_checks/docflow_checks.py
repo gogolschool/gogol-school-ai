@@ -808,7 +808,12 @@ def _items(today, last_sent, links, templates, tasks=(), make_task=None, known_p
     return out
 
 
-def run(today, dry_run=False):
+def run(today, dry_run=False, only=None):
+    """only — послать не всё, а один пункт по ключу (например «b2b:digest»).
+
+    Нужно, когда часть сводки не ушла в свой час: 04.12.2026 блок b2b пропустили, потому что
+    СБИС не отвечал, и досылали его отдельно — остальные напоминания при этом трогать нечем.
+    """
     state = load_json(STATE_FILE, {"last_sent": {}})
     last_sent = state.setdefault("last_sent", {})
     with open(os.path.join(HERE, "templates.json"), encoding="utf-8") as f:
@@ -816,6 +821,8 @@ def run(today, dry_run=False):
     items = _items(today, last_sent, notion_links(), templates, notion_open_tasks(),
                    make_task=None if dry_run else create_b2c_task,
                    known_products=notion_b2b_products())
+    if only:
+        items = [i for i in items if i[0] == only]
     log, failed = [], 0
     msgs = load_json(MSG_FILE, {}) if not dry_run else {}
     for key, thread, text, copy, ref, doc in items:
@@ -850,10 +857,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--date")
+    ap.add_argument("--only", help="послать только пункт с этим ключом, например b2b:digest")
     a = ap.parse_args(argv)
     today = datetime.date.fromisoformat(a.date) if a.date else datetime.datetime.now(MSK).date()
     try:
-        log = run(today, dry_run=a.dry_run)
+        log = run(today, dry_run=a.dry_run, only=a.only)
     except Exception as e:
         traceback.print_exc()
         if not a.dry_run:
