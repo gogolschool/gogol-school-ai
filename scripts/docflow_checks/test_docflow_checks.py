@@ -617,3 +617,30 @@ def test_исходящая_подпись_не_считается_подпис�
 def test_b2b_сводка_уходит_раз_в_день(rows, templates):
     rows(b2b=[b2b_contract()])
     assert dc._items(TODAY, {"b2b:digest": TODAY.isoformat()}, {}, templates, []) == []
+
+
+def test_обрыв_чтения_из_сбиса_повторяется(monkeypatch):
+    """04.12.2026 СБИС замолчал на списке документов, и вместо сводки пришло предупреждение."""
+    import io
+
+    calls = []
+
+    class Resp(io.BytesIO):
+        length = 10
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake(req, timeout=None):
+        calls.append(1)
+        if len(calls) < 3:
+            raise TimeoutError("The read operation timed out")
+        return Resp('{"result": {"Документ": []}}'.encode())
+
+    monkeypatch.setattr(dc, "saby_open", fake)
+    monkeypatch.setattr(dc.time, "sleep", lambda s: None)
+    assert dc._saby_rpc("https://x/", "СБИС.СписокДокументов", {}) == {"Документ": []}
+    assert len(calls) == 3

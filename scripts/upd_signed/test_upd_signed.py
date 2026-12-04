@@ -360,3 +360,126 @@ def test_отбивка_когда_задачи_нет():
 def test_отбивка_про_аннулирование():
     text = rules.format_annulled({"number": "5/10/0001"}, {"company": "УЦ «Бюджет»"}, TASK)
     assert "♻️" in text and "открыла заново" in text
+
+
+# ---------- связь с СБИС ----------
+
+def test_обрыв_чтения_повторяется_а_не_роняет_прогон(monkeypatch):
+    """04.12.2026 СБИС замолчал на списке документов — оба прогона упали вместо работы."""
+    import io
+    import upd_signed as U
+
+    calls = []
+
+    class Resp(io.BytesIO):
+        length = 10
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake(req, timeout=None):
+        calls.append(1)
+        if len(calls) < 3:
+            raise TimeoutError("The read operation timed out")
+        return Resp('{"result": {"Документ": []}}'.encode())
+
+    monkeypatch.setattr(U, "saby_open", fake)
+    monkeypatch.setattr(U.time, "sleep", lambda s: None)
+    assert U._saby_rpc("https://x/", "СБИС.СписокДокументов", {}) == {"Документ": []}
+    assert len(calls) == 3
+
+
+def test_обрыв_на_каждой_попытке_говорит_про_сбис_а_не_про_сокет(monkeypatch):
+    import upd_signed as U
+
+    def fake(req, timeout=None):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(U, "saby_open", fake)
+    monkeypatch.setattr(U.time, "sleep", lambda s: None)
+    try:
+        U._saby_rpc("https://x/", "СБИС.СписокДокументов", {})
+    except RuntimeError as e:
+        assert "СБИС не ответил" in str(e)
+    else:
+        assert False, "должно было упасть"
+
+
+def test_разовое_молчание_сбиса_в_чат_не_идёт(monkeypatch, tmp_path):
+    """Прогон раз в два часа ничего не теряет — будить чат из-за блипа незачем."""
+    import upd_signed as U
+
+    sent = []
+    monkeypatch.setattr(U, "STATE_FILE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(U, "tg", lambda m, p: sent.append(p))
+    assert U._saby_silence("таймаут") is False
+    assert sent == []
+
+
+def test_затянувшееся_молчание_сбиса_зовёт_один_раз(monkeypatch, tmp_path):
+    import time as _t
+
+    import upd_signed as U
+
+    sent = []
+    path = tmp_path / "state.json"
+    monkeypatch.setattr(U, "STATE_FILE", str(path))
+    monkeypatch.setattr(U, "tg", lambda m, p: sent.append(p))
+    U.save_json(str(path), {"docs": {}, "saby_silence": {"since": _t.time() - 7 * 3600}})
+    assert U._saby_silence("таймаут") is True
+    assert U._saby_silence("таймаут") is False          # второй раз не повторяемся
+    assert len(sent) == 1 and "не отвечает уже 7 ч" in sent[0]["text"]
+
+
+def test_сбис_вернулся_и_об_этом_говорится(monkeypatch, tmp_path):
+    import time as _t
+
+    import upd_signed as U
+
+    sent = []
+    path = tmp_path / "state.json"
+    monkeypatch.setattr(U, "STATE_FILE", str(path))
+    monkeypatch.setattr(U, "tg", lambda m, p: sent.append(p))
+    U.save_json(str(path), {"docs": {}, "saby_silence": {"since": _t.time(), "warned": True}})
+    U._saby_back()
+    assert len(sent) == 1 and "снова отвечает" in sent[0]["text"]
+    assert "saby_silence" not in U.load_json(str(path), {})
+
+
+def test_молчали_не_жаловались_возврат_тихий(monkeypatch, tmp_path):
+    import time as _t
+
+    import upd_signed as U
+
+    sent = []
+    path = tmp_path / "state.json"
+    monkeypatch.setattr(U, "STATE_FILE", str(path))
+    monkeypatch.setattr(U, "tg", lambda m, p: sent.append(p))
+    U.save_json(str(path), {"docs": {}, "saby_silence": {"since": _t.time()}})
+    U._saby_back()
+    assert sent == []
+
+
+def test_запрос_в_сбис_идёт_через_прокси_из_env(monkeypatch):
+    """Без прокси СБИС молчит из-под systemd: туннель ботов он не принимает."""
+    import upd_signed as U
+
+    monkeypatch.setattr(U, "SABY_PROXY", "http://127.0.0.1:1087")
+    monkeypatch.setattr(U, "_saby_opener", {"value": None})
+    seen = {}
+
+    class Op:
+        def open(self, req, timeout=None):
+            seen["req"] = req
+            raise TimeoutError("не важно")
+
+    monkeypatch.setattr(U.urllib.request, "build_opener", lambda *h: seen.setdefault("h", h) and Op() or Op())
+    try:
+        U.saby_open(U.urllib.request.Request("https://online.sbis.ru/"), timeout=1)
+    except TimeoutError:
+        pass
+    assert seen["h"][0].proxies == {"http": "http://127.0.0.1:1087",
+                                    "https": "http://127.0.0.1:1087"}

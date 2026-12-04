@@ -164,7 +164,8 @@ python3 -m pytest -q
 
 Прод живёт в `/home/agentbot/bots/docflow-checks/` на `root@ozma.gogol.school`, запускается от
 `agentbot`, env берёт из `/home/agentbot/bots/egor/.env` (`NOTION_TOKEN`, `BOT_TOKEN`, `TG_PROXY`)
-и из `/home/agentbot/bots/upd-signed/.env` (`SABY_LOGIN`, `SABY_PASSWORD` — для сводки по b2b;
+и из `/home/agentbot/bots/upd-signed/.env` (`SABY_LOGIN`, `SABY_PASSWORD`, `SABY_PROXY` — для сводки по b2b;
+без `SABY_PROXY` запрос в СБИС из-под systemd уходит в тишину, см. README бота upd-signed;
 второй `EnvironmentFile` в юните добавлен 03.12.2026, чтобы не держать пароль СБИС в двух файлах).
 Креды Озмы — `/home/agentbot/.claude.json`, секция `mcpServers.ozma.headers`.
 

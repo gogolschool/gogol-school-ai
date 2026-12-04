@@ -104,20 +104,49 @@ MSG_FILE = "/home/agentbot/bots/egor/check_msgs.json"
 # и по пустому полю сводка 03.12.2026 звала бы по 26 договорам, из которых 16 давно отправлены.
 # Это сокращённый клиент того же сервиса, что у бота upd-signed (там он с файлами и подписями).
 
-def _saby_rpc(url, method, params, session=None):
+SABY_TRIES = 3
+
+# Трафик agentbot правилом iptables уходит в туннель wg-eu, а СБИС с него API не отдаёт:
+# TCP и TLS поднимаются, а ответа нет до таймаута. В шелле выручает http(s)_proxy из
+# /etc/environment, у юнита systemd переменных нет — 04.12.2026 на этом встал upd-signed.
+SABY_PROXY = os.environ.get("SABY_PROXY", "")
+_saby_opener = {"value": None}
+
+
+def saby_open(req, timeout):
+    """Запрос в СБИС через прокси из SABY_PROXY (пусто — напрямую)."""
+    if _saby_opener["value"] is None:
+        _saby_opener["value"] = urllib.request.build_opener(urllib.request.ProxyHandler(
+            {"http": SABY_PROXY, "https": SABY_PROXY} if SABY_PROXY else {}))
+    return _saby_opener["value"].open(req, timeout=timeout)
+
+
+def _saby_rpc(url, method, params, session=None, tries=SABY_TRIES):
+    """Команда СБИС с повтором на обрыве связи.
+
+    СБИС на списке документов отдаёт заголовки и замолкает на минуты: 04.12.2026 прогон так
+    падал на «The read operation timed out» и вместо сводки слал в чат предупреждение. Все
+    методы здесь только читают, поэтому повтор безопасен; падаем, только если не повезло трижды.
+    """
     head = {"Content-Type": "application/json-rpc;charset=utf-8", "Accept": "application/json",
             "User-Agent": "gogol-school-docflow-checks/1.0"}
     if session:
         head["X-SBISSessionID"] = session
     body = json.dumps({"jsonrpc": "2.0", "method": method, "params": params, "id": 0},
                       ensure_ascii=False).encode()
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, body, head), timeout=120) as r:
-            d = json.load(r) if r.length != 0 else {}
-    except urllib.error.HTTPError as e:
-        if e.code == 401:
-            raise SabyUnauthorized(method)
-        raise RuntimeError("СБИС ответил %s на %s" % (e.code, method))
+    for attempt in range(tries):
+        try:
+            with saby_open(urllib.request.Request(url, body, head), timeout=120) as r:
+                d = json.load(r) if r.length != 0 else {}
+            break
+        except urllib.error.HTTPError as e:          # ответ пришёл: это не обрыв, не повторяем
+            if e.code == 401:
+                raise SabyUnauthorized(method)
+            raise RuntimeError("СБИС ответил %s на %s" % (e.code, method))
+        except (TimeoutError, urllib.error.URLError, ValueError) as e:
+            if attempt == tries - 1:
+                raise RuntimeError("СБИС не ответил на %s за %d попытки: %s" % (method, tries, e))
+            time.sleep(10 * (attempt + 1))
     if "error" in d:
         raise RuntimeError("СБИС отказал на %s: %s" % (method, (d["error"] or {}).get("message")))
     return d.get("result")
@@ -220,7 +249,9 @@ def saby_upd_sent(today):
            "ДатаПо": today.strftime("%d.%m.%Y")}
     out, page = {}, 0
     while True:
-        flt["Навигация"] = {"Страница": page, "РазмерСтраницы": 200, "ЕстьЕще": True}
+        # 100, а не предельные 200: чем легче ответ, тем меньше шансов, что СБИС замолчит на
+        # полпути и прогон упадёт по таймауту чтения
+        flt["Навигация"] = {"Страница": page, "РазмерСтраницы": 100, "ЕстьЕще": True}
         r = _saby("СБИС.СписокДокументов", {"Фильтр": flt}) or {}
         docs = r.get("Документ") or []
         for d in docs:

@@ -42,7 +42,7 @@ SABY = "https://online.sbis.ru"
 SABY_CRED = os.path.expanduser("~/.config/saby-mcp/credentials.json")
 SABY_SESSION = os.path.expanduser("~/.config/saby-mcp/session")
 DOC_TYPE = "ДокОтгрИсх"                 # исходящая отгрузка, она же УПД
-PAGE = 200                              # максимум СБИС
+PAGE = 100                              # не предельные 200: лёгкий ответ реже обрывается
 # Сколько назад смотрим список исходящих УПД (по дате документа, не подписи): документ
 # старше окна бот не увидит вовсе, даже если подпись пришла вчера. Полгода хватает
 # с запасом — самое долгое подписание у нас 53 дня (УЦ «Бюджет»), — но если понадобится
@@ -105,28 +105,66 @@ def _saby_creds():
     return login, password, account
 
 
-def _saby_rpc(url, method, params, session=None):
+class SabyUnavailable(RuntimeError):
+    """СБИС не ответил. Это не поломка бота: следующий прогон возьмёт то же самое."""
+
+
+# Трафик agentbot правилом iptables уходит в туннель wg-eu, а СБИС с него API не отдаёт:
+# TCP и TLS поднимаются, но на запрос приходит тишина до таймаута. В шелле этого не видно —
+# там из /etc/environment подхватывается http(s)_proxy на локальный xray, а у юнита systemd
+# переменных окружения нет, и 04.12.2026 бот встал. Адрес прокси держим в .env, не в коде.
+SABY_PROXY = os.environ.get("SABY_PROXY", "")
+_saby_opener = {"value": None}
+
+
+def saby_open(req, timeout):
+    """Запрос в СБИС через прокси из SABY_PROXY (пусто — напрямую)."""
+    if _saby_opener["value"] is None:
+        _saby_opener["value"] = urllib.request.build_opener(urllib.request.ProxyHandler(
+            {"http": SABY_PROXY, "https": SABY_PROXY} if SABY_PROXY else {}))
+    return _saby_opener["value"].open(req, timeout=timeout)
+
+
+SABY_TRIES = 4
+SABY_PAUSES = (15, 45, 90)               # перерывы связи с СБИС длятся минутами, а не секундами
+SABY_SILENCE_H = 6                       # дольше трёх пропущенных прогонов — уже не блип
+
+
+def _saby_rpc(url, method, params, session=None, tries=SABY_TRIES):
+    """Команда СБИС с повтором на обрыве связи.
+
+    СБИС на списке документов отдаёт заголовки и замолкает на минуты: 04.12.2026 оба прогона
+    так упали на «The read operation timed out» и прислали в чат предупреждение вместо работы.
+    Повторяем: все методы здесь только читают, так что второй запрос ничего не испортит.
+    """
     head = {"Content-Type": "application/json-rpc;charset=utf-8", "Accept": "application/json",
             "User-Agent": "gogol-school-upd-signed/1.0"}
     if session:
         head["X-SBISSessionID"] = session
     body = json.dumps({"jsonrpc": "2.0", "method": method, "params": params, "id": 0},
                       ensure_ascii=False).encode()
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, body, head), timeout=120) as r:
-            d = json.load(r) if r.length != 0 else {}
-    except urllib.error.HTTPError as e:
-        if e.code == 401:
-            raise Unauthorized(method)
-        raw = e.read().decode("utf-8", "replace")
-        # СБИС отдаёт ошибки кодом 500 с телом {"error": …} — разбираем его, а не падаем на HTTP
+    for attempt in range(tries):
         try:
-            err = (json.loads(raw) or {}).get("error") or {}
-        except ValueError:
-            err = {}
-        if err:
-            raise RuntimeError("СБИС отказал на %s: %s [%s]" % (method, err.get("message"), err.get("code")))
-        raise RuntimeError("СБИС ответил %s на %s: %s" % (e.code, method, raw[:300]))
+            with saby_open(urllib.request.Request(url, body, head), timeout=120) as r:
+                d = json.load(r) if r.length != 0 else {}
+            break
+        except urllib.error.HTTPError as e:          # ответ пришёл: это не обрыв, не повторяем
+            if e.code == 401:
+                raise Unauthorized(method)
+            raw = e.read().decode("utf-8", "replace")
+            # СБИС отдаёт ошибки кодом 500 с телом {"error": …} — разбираем его, а не падаем на HTTP
+            try:
+                err = (json.loads(raw) or {}).get("error") or {}
+            except ValueError:
+                err = {}
+            if err:
+                raise RuntimeError("СБИС отказал на %s: %s [%s]"
+                                   % (method, err.get("message"), err.get("code")))
+            raise RuntimeError("СБИС ответил %s на %s: %s" % (e.code, method, raw[:300]))
+        except (TimeoutError, urllib.error.URLError, ValueError) as e:
+            if attempt == tries - 1:
+                raise SabyUnavailable("СБИС не ответил на %s за %d попытки: %s" % (method, tries, e))
+            time.sleep(SABY_PAUSES[attempt])
     if "error" in d:
         e = d["error"]
         raise RuntimeError("СБИС отказал на %s: %s [%s]" % (method, e.get("message"), e.get("code")))
@@ -195,7 +233,7 @@ def saby_file(url, tries=4):
         try:
             req = urllib.request.Request(url, headers={
                 "X-SBISSessionID": _session(), "User-Agent": "gogol-school-upd-signed/1.0"})
-            with urllib.request.urlopen(req, timeout=180) as r:
+            with saby_open(req, timeout=180) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             if e.code == 401:
@@ -821,6 +859,40 @@ def run(dry=False, catch_up=False, only=None, limit=None, verbose=False):
     return log
 
 
+def _saby_silence(msg):
+    """Помечает молчание СБИС и зовёт в чат, только если оно затянулось.
+
+    04.12.2026 СБИС дважды замолчал на несколько минут, и чат получил два «прошло с ошибкой»,
+    хотя терять было нечего: прогон раз в два часа, следующий берёт ровно то же. Пишем, когда
+    молчит дольше SABY_SILENCE_H — это уже не блип, а повод идти смотреть.
+    """
+    state = load_json(STATE_FILE, None) or {"docs": {}}
+    spell = state.get("saby_silence") or {}
+    since = spell.get("since") or time.time()
+    hours = (time.time() - since) / 3600.0
+    say = hours >= SABY_SILENCE_H and not spell.get("warned")
+    state["saby_silence"] = {"since": since, "warned": bool(spell.get("warned")) or say}
+    save_json(STATE_FILE, state)
+    if say:
+        tg("sendMessage", {"chat_id": CHAT_ID, "message_thread_id": THREAD_SUMMARY,
+                           "parse_mode": "HTML",
+                           "text": "⚠️ СБИС не отвечает уже %d ч, слежение за подписанием УПД "
+                                   "стоит: %s" % (int(hours), html.escape(msg)[:200])})
+    return say
+
+
+def _saby_back():
+    """СБИС ответил — снимаем пометку и, если жаловались, говорим, что отпустило."""
+    state = load_json(STATE_FILE, None)
+    if not state or not state.get("saby_silence"):
+        return
+    warned = (state.pop("saby_silence") or {}).get("warned")
+    save_json(STATE_FILE, state)
+    if warned:
+        tg("sendMessage", {"chat_id": CHAT_ID, "message_thread_id": THREAD_SUMMARY,
+                           "text": "СБИС снова отвечает, слежение за подписанием УПД идёт."})
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
@@ -831,6 +903,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         log = run(dry=a.dry_run, catch_up=a.catch_up, only=a.only, limit=a.max, verbose=a.verbose)
+    except SabyUnavailable as e:
+        traceback.print_exc()
+        if not a.dry_run:
+            _saby_silence(str(e))
+        return 0
     except Exception as e:
         traceback.print_exc()
         if not a.dry_run:
@@ -842,6 +919,8 @@ def main(argv=None):
             except Exception:
                 traceback.print_exc()
         return 1
+    if not a.dry_run:
+        _saby_back()
     for line in log:
         print(("[dry-run] " if a.dry_run else "") + line)
     print("итого: %d" % len([x for x in log if not x.startswith("  ")]))
