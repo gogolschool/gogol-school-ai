@@ -160,7 +160,7 @@ as $$
              case when pt.dt is not null
                   then to_char(pt.dt at time zone 'Europe/Moscow', 'HH24:MI') || '–'
                        || coalesce(to_char(pt.dt_end at time zone 'Europe/Moscow', 'HH24:MI'), '…') end,
-             -- состав: «вдвоём (ты, Старцев)», дальше изменения «втроём (+ Тимошенко)»; без числа мастеров (B2B) - без скобок
+             -- состав: «вдвоём (ты, коллега)», дальше изменения «втроём (+ ещё один)»; без числа мастеров (B2B) - без скобок
              nullif(concat_ws(' ', pt.word,
                case when pt.word is not null then '(' || w.who || ')' else w.who end), ''),
              case when not pt.is_open and pt.hrs > 0

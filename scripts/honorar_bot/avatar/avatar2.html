@@ -1,0 +1,42 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:#0b0d12}
+  .wrap{width:1080px;height:1080px;position:relative;overflow:hidden;
+        background:radial-gradient(circle at 50% 40%,#3a3328 0%,#1c1a17 50%,#0b0b0c 100%);
+        font-family:"Arial Black","Helvetica Neue",Arial,sans-serif}
+  .sub{position:absolute;left:0;right:0;bottom:150px;text-align:center;color:#fff;
+       font-size:60px;font-weight:900;line-height:1.0;letter-spacing:-1px;
+       -webkit-text-stroke:8px #000;paint-order:stroke fill;text-transform:uppercase}
+</style></head>
+<body><div class="wrap">
+  <svg width="1080" height="1080" viewBox="0 30 1080 1080" style="position:absolute;left:0;top:0">
+    <!-- боке студийного света -->
+    <g opacity=".35">
+      <circle cx="120" cy="160" r="70" fill="#ffb347"/>
+      <circle cx="960" cy="120" r="90" fill="#ffd27a"/>
+      <circle cx="880" cy="420" r="50" fill="#ff8f5a"/>
+      <circle cx="180" cy="460" r="45" fill="#ffd27a"/>
+    </g>
+    <!-- плечи и тёмная толстовка без логотипов -->
+    <path d="M150 1080 Q170 780 400 720 L680 720 Q910 780 930 1080 Z" fill="#2a2d33"/>
+    <path d="M440 720 Q540 790 640 720" stroke="#1d1f24" stroke-width="18" fill="none"/>
+    <!-- шея -->
+    <rect x="480" y="640" width="120" height="100" rx="30" fill="#f2c94c"/>
+    <!-- голова: жёлтый мультяшный смайл, не человек -->
+    <circle cx="540" cy="450" r="250" fill="#f6d55c"/>
+    <!-- брови: одна поднята -->
+    <path d="M380 340 Q430 300 485 330" stroke="#3b2f1e" stroke-width="22" fill="none" stroke-linecap="round"/>
+    <path d="M595 355 Q650 340 705 365" stroke="#3b2f1e" stroke-width="22" fill="none" stroke-linecap="round"/>
+    <!-- глаза: левый открыт, правый прищурен -->
+    <ellipse cx="435" cy="410" rx="34" ry="40" fill="#fff"/>
+    <circle cx="445" cy="418" r="18" fill="#1b1b1b"/>
+    <path d="M610 415 Q650 395 690 415" stroke="#1b1b1b" stroke-width="16" fill="none" stroke-linecap="round"/>
+    <!-- хитрая полуулыбка -->
+    <path d="M440 560 Q560 610 660 540" stroke="#3b2f1e" stroke-width="18" fill="none" stroke-linecap="round"/>
+    <!-- румянец -->
+    <circle cx="390" cy="510" r="30" fill="#f2994a" opacity=".35"/>
+    <circle cx="700" cy="500" r="30" fill="#f2994a" opacity=".35"/>
+  </svg>
+  <div class="sub">Сколько ты<br>зарабатываешь?</div>
+</div></body></html>

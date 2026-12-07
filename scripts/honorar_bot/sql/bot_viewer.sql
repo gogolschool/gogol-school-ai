@@ -11,8 +11,9 @@ returns text[]
 language sql
 stable
 as $$
-  -- Telegram ID тех, кто может смотреть бот как любой мастер: Бэлла, Саша (Сучкова Александра, @alex_suchkova).
-  select array['197654998', '258008106']::text[]
+  -- Telegram ID тех, кто может смотреть бот как любой мастер: владелец и аккаунт продаж.
+  -- Telegram ID просматривающих: в Озме настоящие, в публичной копии затёрты
+  select array['<tg1>', '<tg2>']::text[]
 $$;
 
 create or replace function public.bot_effective_tg(_tg text, _as text)

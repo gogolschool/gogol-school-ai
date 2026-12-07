@@ -30,9 +30,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-CHAT = -1003489634589                     # «ЧАТ поддержки Gogol Touch»
+CHAT = os.environ.get("TG_CHAT_SUPPORT", "")    # «ЧАТ поддержки Gogol Touch»
 THREAD = 4089                             # топик для заявок с сайта (создан Бэллой 26.10.2026)
-OWNER_CHAT = 197654998                    # личка Бэллы — только алерт о поломке
+OWNER_CHAT = os.environ.get("TG_OWNER_CHAT", "")  # личка владельца — только алерт о поломке
+NEEDED = (("TG_CHAT_SUPPORT", CHAT), ("TG_OWNER_CHAT", OWNER_CHAT))
 REQUEST_URL = "https://ozma.gogol.school/views/crm/request_form?id=%d"
 STUDENT_URL = "https://ozma.gogol.school/views/crm/student_form?id=%d"
 MERGE_WINDOW = datetime.timedelta(hours=24)   # новая заявка того же человека — дописываем сообщение
@@ -502,5 +503,15 @@ def main(argv=None):
     return 0
 
 
+def require_env():
+    """Публичный репозиторий: id чатов и людей живут в .env, не в коде.
+    Список переменных и к какому .env на сервере они относятся — scripts/.env.example."""
+    missing = [n for n, v in NEEDED if not v]
+    if missing:
+        sys.exit("нет переменных окружения: %s — см. scripts/.env.example"
+                 % ", ".join(missing))
+
+
 if __name__ == "__main__":
+    require_env()
     sys.exit(main())

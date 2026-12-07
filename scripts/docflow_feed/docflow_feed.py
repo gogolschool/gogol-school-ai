@@ -25,7 +25,8 @@ import urllib.parse
 import urllib.request
 
 TASKS_DB = "38940f6e6dc341d79ce55c0ef6db79bc"      # «✏️ Документооборот и точка»
-CHAT_ID = -1004340296419                             # чат «Документооборот и точка»
+CHAT_ID = os.environ.get("TG_CHAT_DOCFLOW", "")      # чат «Документооборот и точка»
+NEEDED = (("TG_CHAT_DOCFLOW", CHAT_ID),)
 THREADS = {"summary": 3, "one2one": 4, "b2b": 5, "b2c": 6, "ads": 7, "rent": 8,
            "staff": 9, "other": 10}                  # список Бэллы 11.11.2026, не по порядку
 # «Процессы» → топик; порядок = приоритет, если процессов несколько
@@ -255,5 +256,15 @@ def main(argv=None):
     return 0
 
 
+def require_env():
+    """Публичный репозиторий: id чатов и людей живут в .env, не в коде.
+    Список переменных и к какому .env на сервере они относятся — scripts/.env.example."""
+    missing = [n for n, v in NEEDED if not v]
+    if missing:
+        sys.exit("нет переменных окружения: %s — см. scripts/.env.example"
+                 % ", ".join(missing))
+
+
 if __name__ == "__main__":
+    require_env()
     sys.exit(main())

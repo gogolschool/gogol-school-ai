@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Новый B2B-продукт в Озме → задача Кате Романовой в «✏️ Документооборот и точка».
+"""Новый B2B-продукт в Озме → задача ответственному в «✏️ Документооборот и точка».
 
 Детерминированно, без LLM: Ozma HTTP API (только чтение) + Notion REST API, состояние в STATE_FILE.
 Запуск — systemd-таймер b2b-product-tasks.timer раз в 10 минут.
@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 
 TASKS_DB = "38940f6e6dc341d79ce55c0ef6db79bc"      # «✏️ Документооборот и точка»
-KATYA = "d5b39214-66db-4761-8ef7-0447637286d0"      # Катя Романова — Notion ID из базы «Команда»
+ASSIGNEE = os.environ.get("NOTION_ASSIGNEE_DOCFLOW", "")  # Notion ID из базы «Команда»
 PROCESS = "b2b клиенты"
 NEW_STATUS = "Не начато"
 LINK_PROP = "Ссылка на озму - продукт"
@@ -51,7 +51,8 @@ DEADLINE_DAYS = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
 FAILS_FILE = os.path.join(HERE, "fails.json")
-OWNER_CHAT = 197654998                    # личка Бэллы (как OWNER_CHAT у Тейлор)
+OWNER_CHAT = os.environ.get("TG_OWNER_CHAT", "")  # личка владельца (как OWNER_CHAT у Тейлор)
+NEEDED = (("TG_OWNER_CHAT", OWNER_CHAT), ("NOTION_ASSIGNEE_DOCFLOW", ASSIGNEE))
 FAIL_ALERT_AFTER = 3
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 
@@ -133,7 +134,7 @@ def _para(*rich):
 def task_properties(p, today):
     props = {
         "Задачи": {"title": [_text(task_title(p)[:200])]},
-        "Ответственный": {"people": [{"object": "user", "id": KATYA}]},
+        "Ответственный": {"people": [{"object": "user", "id": ASSIGNEE}]},
         "Процессы": {"multi_select": [{"name": PROCESS}]},
         "Status": {"status": {"name": NEW_STATUS}},
         "Дедлайн": {"date": {"start": (today + datetime.timedelta(days=DEADLINE_DAYS)).isoformat()}},
@@ -398,5 +399,15 @@ def main(argv=None):
     return 0
 
 
+def require_env():
+    """Публичный репозиторий: id чатов и людей живут в .env, не в коде.
+    Список переменных и к какому .env на сервере они относятся — scripts/.env.example."""
+    missing = [n for n, v in NEEDED if not v]
+    if missing:
+        sys.exit("нет переменных окружения: %s — см. scripts/.env.example"
+                 % ", ".join(missing))
+
+
 if __name__ == "__main__":
+    require_env()
     sys.exit(main())

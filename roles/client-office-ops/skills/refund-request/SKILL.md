@@ -302,7 +302,7 @@ description: Обработка входящего запроса на возв�
 ## Константы
 
 - Ящик: `refund@gogol.school` (MCP `yandex-mail`, отправка выключена).
-- TG-чат возвратов: peer `-1003591468134` («GS. чат по возвратам») — справочно; отправка туда НЕ входит в скилл (только по отдельной явной просьбе оператора, вне автопрогона).
+- TG-чат возвратов: peer «GS. чат по возвратам» (id — в мастер-промте Notion) — справочно; отправка туда НЕ входит в скилл (только по отдельной явной просьбе оператора, вне автопрогона).
 - Анкета на возврат: https://gogolschool.ru/refund_form/ (результаты — Bitrix form_id=7, «ANKETA»).
 - Ответственный (Notion): Света Караваева `da49f142-2f62-43e1-8bbc-e5d5e12ab9b0`.
 - Report-generator (для справки, этап заявления): `GET https://ozma.gogol.school/report-generator/api/ozma/{schema}/{template}/generate/{file}.{odt|pdf}?id={refund_request_id}` + Bearer-токен Озмы.

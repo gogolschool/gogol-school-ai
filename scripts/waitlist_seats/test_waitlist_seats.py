@@ -26,6 +26,20 @@ def req(rid, status, product=12050, **kw):
 
 # ---------- чистые функции ----------
 
+@pytest.mark.parametrize("iso, expect", [
+    ("2026-11-27T08:40:19.54+00:00", datetime.datetime(2026, 11, 27, 8, 40, 19, 540000, tzinfo=datetime.timezone.utc)),
+    ("2026-11-27T08:40:19.5+00:00", datetime.datetime(2026, 11, 27, 8, 40, 19, 500000, tzinfo=datetime.timezone.utc)),
+    ("2026-11-27T08:40:19.123456789+00:00", datetime.datetime(2026, 11, 27, 8, 40, 19, 123456, tzinfo=datetime.timezone.utc)),
+    ("2026-11-27T08:40:19.540000Z", datetime.datetime(2026, 11, 27, 8, 40, 19, 540000, tzinfo=datetime.timezone.utc)),
+    ("2026-11-27T08:40:19Z", datetime.datetime(2026, 11, 27, 8, 40, 19, tzinfo=datetime.timezone.utc)),
+    ("", None),
+    (None, None),
+])
+def test_dt_accepts_any_fraction(iso, expect):
+    """Озма отдаёт дробные секунды как есть, в том числе два знака."""
+    assert ws._dt(iso) == expect
+
+
 @pytest.mark.parametrize("kw,ok", [
     ({}, True),
     ({"ends": "2026-10-01T00:00:00Z"}, False),          # уже закончился

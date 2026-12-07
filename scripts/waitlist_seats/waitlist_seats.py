@@ -18,6 +18,7 @@ import datetime
 import html
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -25,10 +26,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-CHAT = -1003933036305                     # «NEW GS Возвраты Рассрочки Счета»
+CHAT = os.environ.get("TG_CHAT_WAITLIST", "")   # «NEW GS Возвраты Рассрочки Счета»
 THREAD = 1870                             # топик «Лист ожидания»
 TAG = "@gs_corporate"                     # корпоративный аккаунт — тегаем в каждом сообщении
-OWNER_CHAT = 197654998                    # личка Бэллы — только алерт о поломке
+OWNER_CHAT = os.environ.get("TG_OWNER_CHAT", "")  # личка владельца — только алерт о поломке
+NEEDED = (("TG_CHAT_WAITLIST", CHAT), ("TG_OWNER_CHAT", OWNER_CHAT))
 PRODUCT_URL = "https://ozma.gogol.school/views/crm/class_form?id=%d"
 PAY_URL = "https://gogolschool.ru/payment/%d/"
 MAX_HORIZON = datetime.timedelta(days=730)  # дальше — вечные абонементы/мерч, не программы
@@ -80,7 +82,20 @@ def _s(v):
 
 
 def _dt(iso):
-    return datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")) if iso else None
+    """ISO-дата из Озмы в datetime.
+
+    Озма отдаёт дробные секунды как есть — иногда два знака («…:19.54+00:00»),
+    а fromisoformat до Python 3.11 принимает только 3 или 6. Поэтому дробную
+    часть нормализуем до микросекунд сами.
+    """
+    if not iso:
+        return None
+    s = iso.replace("Z", "+00:00")
+    m = re.match(r"^(.*?)\.(\d+)([+-]\d{2}:?\d{2})?$", s)
+    if m:
+        head, frac, tz = m.group(1), m.group(2)[:6].ljust(6, "0"), m.group(3) or ""
+        s = "%s.%s%s" % (head, frac, tz)
+    return datetime.datetime.fromisoformat(s)
 
 
 def watched(p, now):
@@ -530,5 +545,15 @@ def main(argv=None):
     return 0
 
 
+def require_env():
+    """Публичный репозиторий: id чатов и людей живут в .env, не в коде.
+    Список переменных и к какому .env на сервере они относятся — scripts/.env.example."""
+    missing = [n for n, v in NEEDED if not v]
+    if missing:
+        sys.exit("нет переменных окружения: %s — см. scripts/.env.example"
+                 % ", ".join(missing))
+
+
 if __name__ == "__main__":
+    require_env()
     sys.exit(main())

@@ -1,0 +1,349 @@
+<title>Операционный штаб Гоголь Школы</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Golos+Text:wght@400;500;600;700&display=swap">
+<style>
+  /* Layout: один вертикальный столбец-оргсхема — шапка, шеф, 5 направлений, ночная смена, было/стало */
+  :root {
+    --ink: #0B0B0B;
+    --panel: #141414;
+    --line: #2E2E2E;
+    --paper: #F2EFEA;
+    --muted: #9C9690;
+    --alo: #D64F34;
+    --font-display: "Unbounded", "Golos Text", system-ui, sans-serif;
+    --font-text: "Golos Text", system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--font-text);
+    font-size: 15px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 2.5rem 3.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  /* --- шапка --- */
+  .masthead { text-align: center; display: flex; flex-direction: column; gap: .6rem; align-items: center; }
+  .wordmark {
+    font-family: var(--font-text);
+    font-weight: 700;
+    font-size: .78rem;
+    letter-spacing: .22em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .wordmark b { color: var(--paper); font-weight: 700; }
+  h1 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: clamp(2rem, 7.5vw, 3.7rem);
+    line-height: .98;
+    letter-spacing: -.02em;
+    margin: 0;
+    text-wrap: balance;
+    text-transform: uppercase;
+  }
+  h1 em { font-style: normal; color: var(--alo); }
+  .kicker { color: var(--muted); max-width: 46ch; margin: 0; font-size: .95rem; }
+
+  /* --- шеф --- */
+  .chief {
+    border: 2px solid var(--alo);
+    background: var(--panel);
+    padding: 1.3rem 1.4rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 1.2rem 2rem;
+    align-items: center;
+  }
+  .chief h2 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(1.25rem, 4vw, 1.75rem);
+    margin: 0 0 .3rem;
+    letter-spacing: -.01em;
+  }
+  .chief .role { color: var(--muted); font-size: .9rem; margin: 0; }
+  .beats { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+  .beats li { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); gap: .75rem; align-items: baseline; }
+  .beats time {
+    color: var(--alo);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    font-size: .95rem;
+  }
+  .beats span { min-width: 0; }
+
+  /* --- соединитель --- */
+  .connector { height: 26px; position: relative; }
+  .connector::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 13px;
+    width: 2px;
+    background: var(--line);
+  }
+  .connector::after {
+    content: "";
+    position: absolute;
+    left: 6%;
+    right: 6%;
+    bottom: 12px;
+    height: 2px;
+    background: var(--line);
+  }
+
+  /* --- направления --- */
+  .leads {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: .75rem;
+  }
+  .lead {
+    border: 1px solid var(--line);
+    background: var(--panel);
+    padding: 1rem .95rem 1.05rem;
+    display: flex;
+    flex-direction: column;
+    gap: .7rem;
+    min-width: 0;
+    position: relative;
+  }
+  .lead::before {
+    content: "";
+    position: absolute;
+    top: -1px; left: -1px; right: -1px;
+    height: 3px;
+    background: var(--alo);
+  }
+  .lead h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 1.02rem;
+    margin: 0;
+    letter-spacing: -.01em;
+  }
+  .lead .what { margin: 0; color: var(--muted); font-size: .86rem; }
+  .cmds { list-style: none; margin: 0; padding: 0; display: grid; gap: .28rem; font-size: .84rem; }
+  .cmds li { color: var(--paper); min-width: 0; overflow-wrap: anywhere; }
+  .cmds b { color: var(--alo); font-weight: 600; }
+  .count {
+    margin-top: auto;
+    align-self: flex-start;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: .18rem .6rem;
+    font-size: .74rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* --- ночная смена --- */
+  .shift {
+    border: 1px solid var(--line);
+    padding: 1.05rem 1.1rem;
+    display: grid;
+    gap: .85rem;
+  }
+  .shift-head { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; }
+  .shift-head h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 1rem;
+    margin: 0;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+  }
+  .shift-head p { margin: 0; color: var(--muted); font-size: .86rem; }
+  .bots { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .6rem; }
+  .bot { border-left: 2px solid var(--alo); padding-left: .6rem; min-width: 0; }
+  .bot b { display: block; font-size: .92rem; font-weight: 600; }
+  .bot span { color: var(--muted); font-size: .8rem; }
+
+  /* --- было / стало --- */
+  .ledger {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: .75rem;
+  }
+  .col { border: 1px solid var(--line); padding: 1rem 1.05rem; display: grid; gap: .7rem; min-width: 0; }
+  .col.now { border-color: var(--alo); }
+  .col h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: .82rem;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    margin: 0;
+    color: var(--muted);
+  }
+  .col.now h3 { color: var(--alo); }
+  .col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; font-size: .9rem; }
+  .col li { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr); gap: .5rem; align-items: start; }
+  .mark { font-weight: 700; line-height: 1.3; }
+  .col.was .mark { color: var(--muted); }
+  .col.now .mark { color: var(--alo); }
+
+  footer { color: var(--muted); font-size: .78rem; text-align: center; }
+
+  @media (max-width: 560px) {
+    .chief { grid-template-columns: minmax(0, 1fr); }
+    .connector { height: 18px; }
+    .connector::after { display: none; }
+    .connector::before { bottom: 0; }
+  }
+</style>
+
+<div class="sheet">
+
+  <header class="masthead">
+    <p class="wordmark"><b>GOGOL SCHOOL</b> · операционный контур</p>
+    <h1>Операционный <em>штаб</em></h1>
+    <p class="kicker">Одна управляющая с пятью направлениями, двадцатью пятью процедурами и ночной сменой из пяти ботов.</p>
+  </header>
+
+  <section class="chief">
+    <div>
+      <h2>Шеф операций</h2>
+      <p class="role">Деньги, документы, продукты, витрина и B2B — в одном контуре. Решения, которые нельзя делегировать, и ежедневный круг проверок.</p>
+    </div>
+    <ul class="beats">
+      <li><time>10:00</time><span>Лента доски «Документооборот и точка» и проверки по рекламе и B2C</span></li>
+      <li><time>14:00</time><span>Счета из почты: что оплатить сегодня</span></li>
+      <li><time>23:00</time><span>Добор по счетам — ничего не осталось в журнале</span></li>
+      <li><time>23:45</time><span>Заявки с сайта: на каждую ли ответили</span></li>
+    </ul>
+  </section>
+
+  <div class="connector" aria-hidden="true"></div>
+
+  <section class="leads">
+
+    <article class="lead">
+      <h3>Деньги</h3>
+      <p class="what">Выписка в economics, P&amp;L, счета поставщиков, задания самозанятым.</p>
+      <ul class="cmds">
+        <li><b>/bank</b> — выписка Точки и Консоли</li>
+        <li><b>/pay-invoice</b> — счёт к оплате</li>
+        <li><b>/check-economics</b> — разбор флагов</li>
+        <li><b>/check-transactions</b> — сверка дня</li>
+        <li><b>/office-tasks</b> — задания офиса</li>
+      </ul>
+      <span class="count">5 процедур</span>
+    </article>
+
+    <article class="lead">
+      <h3>Документы</h3>
+      <p class="what">Договоры, рекламные контракты, справки на вычет, возвраты.</p>
+      <ul class="cmds">
+        <li><b>/newcontract</b> — договор и оферта</li>
+        <li><b>/ad-contract</b> — реклама и ОРД</li>
+        <li><b>/tax-cert</b> — справка КНД 1151158</li>
+        <li><b>/refund</b> — возврат по транзакции</li>
+        <li><b>/new-refunds</b> — очередь анкет</li>
+      </ul>
+      <span class="count">5 процедур</span>
+    </article>
+
+    <article class="lead">
+      <h3>Продукты</h3>
+      <p class="what">Набор от карточки в Notion до CRM, сайта и календаря. И отметки мастеров.</p>
+      <ul class="cmds">
+        <li><b>/newproduct</b> — продукт в Озму</li>
+        <li><b>/add-product</b> — строка в таблицу</li>
+        <li><b>/add-calendar</b> — занятия в календарь</li>
+        <li><b>/check-products</b> — сверка 4 систем</li>
+        <li><b>/check-masters-workload</b> — смены и ЗП</li>
+      </ul>
+      <span class="count">5 процедур</span>
+    </article>
+
+    <article class="lead">
+      <h3>Витрина</h3>
+      <p class="what">Сайт глазами клиента, рассылки, промокоды, статистика набора.</p>
+      <ul class="cmds">
+        <li><b>/check-site</b> — фильтры и оплаты</li>
+        <li><b>/new-campaign</b> — кампания</li>
+        <li><b>/add-marketing-list</b> — сегмент</li>
+        <li><b>/add-promocode</b> — код на сайте и в Озме</li>
+        <li><b>/collect-stats</b> — цифры набора</li>
+      </ul>
+      <span class="count">5 процедур</span>
+    </article>
+
+    <article class="lead">
+      <h3>Клиенты и B2B</h3>
+      <p class="what">Корпоративные сделки, бонусы, бартер, бесплатные открытые уроки.</p>
+      <ul class="cmds">
+        <li><b>/b2b</b> — клиент, контакт, сделка</li>
+        <li><b>/b2b-deals</b> — шаги и закрытие</li>
+        <li><b>/bonus</b> — баллы лояльности</li>
+        <li><b>/barter</b> — бартерный участник</li>
+        <li><b>/freeOU</b> — запись на ОУ</li>
+      </ul>
+      <span class="count">5 процедур</span>
+    </article>
+
+  </section>
+
+  <div class="connector" aria-hidden="true"></div>
+
+  <section class="shift">
+    <div class="shift-head">
+      <h3>Ночная смена</h3>
+      <p>Пять ботов и таймеры, которые работают, пока штаб спит.</p>
+    </div>
+    <div class="bots">
+      <div class="bot"><b>Гермиона</b><span>маркетинг: незаведённые письма</span></div>
+      <div class="bot"><b>Джангир</b><span>B2B: сделки и аккаунты</span></div>
+      <div class="bot"><b>Лана</b><span>возвраты: очередь анкет</span></div>
+      <div class="bot"><b>Егор</b><span>финансы: флаги в economics</span></div>
+      <div class="bot"><b>Тейлор</b><span>операции: задачи и сводки</span></div>
+      <div class="bot"><b>Сторож продуктов</b><span>занятия без оплат — в сводку</span></div>
+      <div class="bot"><b>Лист ожидания</b><span>место после солдаута — персональная ссылка</span></div>
+      <div class="bot"><b>Заявки с сайта</b><span>в чат поддержки, топик 4089</span></div>
+      <div class="bot"><b>Теги в Notion</b><span>упоминание — задача на доске</span></div>
+      <div class="bot"><b>Ответ клиенту</b><span>вечерняя проверка «получили ответ»</span></div>
+    </div>
+  </section>
+
+  <section class="ledger">
+    <div class="col was">
+      <h3>Раньше</h3>
+      <ul>
+        <li><span class="mark" aria-hidden="true">✕</span><span>Выписка разносилась руками в конце месяца</span></li>
+        <li><span class="mark" aria-hidden="true">✕</span><span>Счёт лежал в почте, пока о нём не вспомнят</span></li>
+        <li><span class="mark" aria-hidden="true">✕</span><span>Расхождения Notion, сайта и Озмы всплывали на старте набора</span></li>
+        <li><span class="mark" aria-hidden="true">✕</span><span>Недоплаты мастерам находились после выплаты</span></li>
+      </ul>
+    </div>
+    <div class="col now">
+      <h3>Сейчас</h3>
+      <ul>
+        <li><span class="mark" aria-hidden="true">✓</span><span>Выписка разнесена в день загрузки, спорное — под флагом</span></li>
+        <li><span class="mark" aria-hidden="true">✓</span><span>Счёт становится задачей в 14:00, добор в 23:00</span></li>
+        <li><span class="mark" aria-hidden="true">✓</span><span>Четыре системы сверяются до анонса</span></li>
+        <li><span class="mark" aria-hidden="true">✓</span><span>Отметки и ЗП сверяются до закрытия ведомости</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>Направления и процедуры — по ролям и скиллам репозитория gogol-school-ai</footer>
+
+</div>

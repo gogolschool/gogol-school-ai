@@ -1,0 +1,57 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:#0d0f14}
+  .wrap{width:1080px;height:1080px;position:relative;overflow:hidden;
+        background:radial-gradient(circle at 50% 38%,#2a2f3d 0%,#14171f 55%,#0b0d12 100%);
+        font-family:"Helvetica Neue",Arial,sans-serif}
+  .q{position:absolute;left:0;right:0;top:92px;text-align:center;color:#fff;
+     font-weight:800;letter-spacing:-1px;line-height:1.02}
+  .q .a{font-size:104px}
+  .q .b{font-size:104px;color:#ffd23f}
+</style></head>
+<body><div class="wrap">
+  <div class="q"><div class="a">Сколько ты</div><div class="b">зарабатываешь?</div></div>
+  <svg width="1080" height="1080" viewBox="0 0 1080 1080" style="position:absolute;left:0;top:0">
+    <!-- прожектор -->
+    <ellipse cx="540" cy="930" rx="470" ry="70" fill="#000" opacity=".45"/>
+    <!-- столик со стаканом -->
+    <rect x="505" y="760" width="70" height="12" rx="4" fill="#3a4152"/>
+    <rect x="532" y="772" width="16" height="150" fill="#3a4152"/>
+    <rect x="500" y="915" width="80" height="10" rx="4" fill="#3a4152"/>
+    <rect x="522" y="712" width="30" height="48" rx="4" fill="#9fd3ff" opacity=".55"/>
+
+    <!-- левое кресло -->
+    <rect x="150" y="760" width="230" height="70" rx="22" fill="#5b2d2d"/>
+    <rect x="130" y="620" width="70" height="210" rx="26" fill="#6d3434"/>
+    <rect x="160" y="830" width="16" height="90" fill="#2c2f38"/>
+    <rect x="350" y="830" width="16" height="90" fill="#2c2f38"/>
+    <!-- левый: спрашивающий, наклонился вперёд, держит карточку -->
+    <g fill="#e8e3da">
+      <circle cx="320" cy="560" r="52"/>
+    </g>
+    <path d="M250 610 Q310 600 345 640 L360 770 L230 770 Z" fill="#1f2430"/>
+    <path d="M330 660 Q400 690 430 640" stroke="#1f2430" stroke-width="34" fill="none" stroke-linecap="round"/>
+    <rect x="418" y="590" width="56" height="74" rx="6" fill="#fff" transform="rotate(-12 446 627)"/>
+    <text x="446" y="642" font-size="44" font-weight="800" fill="#14171f" text-anchor="middle"
+          font-family="Helvetica Neue,Arial" transform="rotate(-12 446 627)">₽</text>
+    <path d="M250 765 L395 765 L395 800 L300 800 L300 900 L265 900 L265 800 Z" fill="#2b3141"/>
+
+    <!-- правое кресло -->
+    <rect x="700" y="760" width="230" height="70" rx="22" fill="#5b2d2d"/>
+    <rect x="880" y="620" width="70" height="210" rx="26" fill="#6d3434"/>
+    <rect x="714" y="830" width="16" height="90" fill="#2c2f38"/>
+    <rect x="904" y="830" width="16" height="90" fill="#2c2f38"/>
+    <!-- правый: гость, откинулся, рука у затылка -->
+    <circle cx="790" cy="555" r="52" fill="#d9c7b0"/>
+    <path d="M730 610 Q800 595 850 625 L860 770 L720 770 Z" fill="#7a8aa6"/>
+    <path d="M840 640 Q880 560 830 520" stroke="#7a8aa6" stroke-width="30" fill="none" stroke-linecap="round"/>
+    <path d="M690 765 L835 765 L835 800 L780 800 L780 900 L745 900 L745 800 L690 800 Z" fill="#3d4a63"/>
+
+    <!-- вопросительные/монетки над гостем -->
+    <circle cx="700" cy="470" r="22" fill="#ffd23f"/>
+    <text x="700" y="479" font-size="26" font-weight="800" fill="#14171f" text-anchor="middle" font-family="Helvetica Neue,Arial">₽</text>
+    <circle cx="742" cy="430" r="15" fill="#ffd23f" opacity=".8"/>
+    <circle cx="768" cy="400" r="10" fill="#ffd23f" opacity=".6"/>
+  </svg>
+</div></body></html>

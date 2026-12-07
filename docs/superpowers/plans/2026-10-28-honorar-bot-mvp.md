@@ -53,17 +53,17 @@
 - Produces: роль Озмы `gs_honorar_bot` без прав на сущности.
 
 - [ ] **Step 1: Проверки (пишем в checks.md до кода)**
-  - `bot_master_id('262293190')` = 6860 (мастер З);
+  - `bot_master_id('<tg мастера З>')` = 6860 (мастер З);
   - `bot_master_id('<tg мастера А>')` = 11362 (мастер А, карточка мастера, не 4162);
   - `bot_master_id(<tg_id мастера В>)` = 8353 (карточка мастера, не офисная 11061);
   - `bot_master_id(<tg_id сотрудницы офиса>)` = null (офис, не мастер);
   - `bot_master_id('1')` = null, `bot_master_id('')` = null, `bot_master_id(null)` = null;
-  - `bot_whoami('262293190')` = `{"found": true, "master_id": 6860, "first_name": "Светлана"}`.
+  - `bot_whoami('<tg мастера З>')` = `{"found": true, "master_id": 6860, "first_name": "Имя"}`.
 - [ ] **Step 2: Убедиться, что функций ещё нет** — `SELECT name FROM public.user_functions WHERE name LIKE 'bot_%'` → пусто.
 - [ ] **Step 3: Создать функции** через `create_user_function`, исходник в `bot_whoami.sql`. Правило выбора: `telegram_id = trim(_tg)`, `not is_deleted`, `"role" = 'Мастер'`; несколько — с последней отметкой в `crm.visits_for_lessons`, затем меньший id.
 - [ ] **Step 4: Прогнать проверки Step 1** через `funql_query` — все совпадают; записать факт в checks.md.
-- [ ] **Step 5: Схема, вью, роль.** `create_schema bot`; `create_user_view bot.whoami`; `create_role gs_honorar_bot` без прав на сущности. Проверка: `named_view_query bot.whoami {tg: '262293190'}` → `found: true`.
-- [ ] **Step 6: Бэлла создаёт пользователя** `honorar-bot@gogol.school` в интерфейсе Озмы с ролью `gs_honorar_bot` (пароль задаёт сама и кладёт на страницу «🔐 Токены MCP»). Проверка (Бэлла или я с её токеном через HTTP API): `GET /api/views/by_name/bot/whoami/entries?tg="262293190"` → 200 и `found: true`; `GET /api/views/anonymous/entries?__query=SELECT id FROM crm.visits_for_lessons` → отказ в доступе. Если вью тоже даёт отказ — добавить `WITH SUPERUSER ROLE` к выборке внутри вью и повторить; результат записать в checks.md.
+- [ ] **Step 5: Схема, вью, роль.** `create_schema bot`; `create_user_view bot.whoami`; `create_role gs_honorar_bot` без прав на сущности. Проверка: `named_view_query bot.whoami {tg: '<tg мастера З>'}` → `found: true`.
+- [ ] **Step 6: Бэлла создаёт пользователя** `honorar-bot@gogol.school` в интерфейсе Озмы с ролью `gs_honorar_bot` (пароль задаёт сама и кладёт на страницу «🔐 Токены MCP»). Проверка (Бэлла или я с её токеном через HTTP API): `GET /api/views/by_name/bot/whoami/entries?tg="<tg мастера З>"` → 200 и `found: true`; `GET /api/views/anonymous/entries?__query=SELECT id FROM crm.visits_for_lessons` → отказ в доступе. Если вью тоже даёт отказ — добавить `WITH SUPERUSER ROLE` к выборке внутри вью и повторить; результат записать в checks.md.
 - [ ] **Step 7: Commit**
 
 ```bash
@@ -90,7 +90,7 @@ git commit -m "ГС Гонорар: кто это по Telegram ID, схема b
   - мастер Е 25.10 HEAD11, отметка 162963: `branch = 'catalog'`, строка начинается с «HEAD — твоя ставка из справочника»;
   - мастер Г 23.10 B2B, отметка 162858: `branch = 'b2b'`, строка «B2B — подробности у аккаунта»;
   - мастер З 24.10 LAB02, отметка 162929: в `lines` есть «<имя режиссёра> в число мастеров не входит — считаем как вдвоём»;
-  - курс (Шадрин 24.10, 162881): строка с «× 1,3» и без «повышенная»;
+  - курс (мастер И 24.10, 162881): строка с «× 1,3» и без «повышенная»;
   - режиссёр (`is_stage_producer`): `branch = 'producer'`, строка «Режиссёр — оплачивается отдельно, не почасово».
 - [ ] **Step 2: Бэкап** текущего `ddl` функции 21 в `backup/2026-10-28_b2c_visit_rate_info_before_parts.sql`.
 - [ ] **Step 3: Дописать ключи в `b2c_visit_rate_info`**; проверка: по всем B2C-отметкам с 01.09.2026 `rate`, `net`, `source` до и после совпадают (запрос сравнения сохранить в checks.md).
@@ -111,7 +111,7 @@ git commit -m "ГС Гонорар: кто это по Telegram ID, схема b
 
 - [ ] **Step 1: Проверки в checks.md** (данные Озмы на день выполнения; эталон — те же суммы по `calc_visit_payout`)
   - мастер Д (<tg мастера Д>), октябрь: итог в `text` = `sum(calc_visit_payout)` его отметок за октябрь; строка 04.10 содержит «LAB04 · 4 ч · вдвоём → втроём»; число строк-занятий = числу различных `action` без пропусков;
-  - мастер З (262293190), 24.10: одна строка «LAB02 · 4 ч» (куски 3,5 + 0,5 склеены);
+  - мастер З (<tg мастера З>), 24.10: одна строка «LAB02 · 4 ч» (куски 3,5 + 0,5 склеены);
   - итог «Начислено N ₽ с налогом T %» и «на руки ≈ M ₽» (M = N × (1 − T/100), округлить до рубля);
   - `badge` у мастера Д ≥ 1, если 22.10 его отметка короче, чем у коллег; блок «⚠️ Есть что проверить» с датой и часами;
   - `bot_month('1')` = `{"found": false}`; `bot_month('<tg сотрудницы офиса>')` = `{"found": false}`;
@@ -158,9 +158,9 @@ git commit -m "ГС Гонорар: кто это по Telegram ID, схема b
 - Produces: вью `bot.month`, `bot.lesson`, `bot.terms` принимают `$as string null`; в `data` добавлен ключ `viewing_as` (ФИО мастера) при просмотре; вью `bot.masters { $tg string }`.
 
 - [ ] **Step 1: Проверки в checks.md**
-  - `bot_effective_tg('<tg просматривающего>', '<tg мастера Д>')` = `'<tg мастера Д>'`; `bot_effective_tg('<tg мастера Д>', '262293190')` = `'<tg мастера Д>'` (мастер не может смотреть за другого); `bot_effective_tg('<tg просматривающего>', null)` = `'<tg просматривающего>'`;
+  - `bot_effective_tg('<tg просматривающего>', '<tg мастера Д>')` = `'<tg мастера Д>'`; `bot_effective_tg('<tg мастера Д>', '<tg мастера З>')` = `'<tg мастера Д>'` (мастер не может смотреть за другого); `bot_effective_tg('<tg просматривающего>', null)` = `'<tg просматривающего>'`;
   - `bot_month('<tg просматривающего>', '<tg мастера Д>')` = `bot_month('<tg мастера Д>')` по `text`, плюс `viewing_as` = «Фамилия Имя»;
-  - `bot_month('<tg мастера Д>', '262293190')` = `bot_month('<tg мастера Д>')` (подмена игнорируется), без `viewing_as`;
+  - `bot_month('<tg мастера Д>', '<tg мастера З>')` = `bot_month('<tg мастера Д>')` (подмена игнорируется), без `viewing_as`;
   - `bot_masters_list('<tg просматривающего>')` — 36 кнопок; `bot_masters_list('<tg мастера Д>')` = `{"found": false}`;
   - старые вызовы без `$as` дают прежний результат.
 - [ ] **Step 2: Бэкап и правка** функций/вью (аргумент `_as text default null`), создание `bot_viewers`, `bot_effective_tg`, `bot_masters_list`, вью `bot.masters`.

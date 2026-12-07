@@ -7,12 +7,18 @@ import urllib.parse
 import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
-import notion_mentions as nm  # noqa: E402
 
-BELLA = "40cc4df7-607d-40cb-9ab3-f3d2004a633a"
-KATYA = "d5b39214-66db-4761-8ef7-0447637286d0"
-ANYA = "e1d861ef-12c6-4f3a-804f-bb8a64bbb455"
-SASHA = "927f0355-35a0-472b-af91-16ef68a9e5b4"
+BELLA = "00000000-0000-4000-8000-000000000001"
+KATYA = "00000000-0000-4000-8000-000000000002"
+ANYA = "00000000-0000-4000-8000-000000000003"
+SASHA = "00000000-0000-4000-8000-000000000004"
+
+# Модуль читает NOTION_WATCH и TG_OWNER_CHAT при импорте (scripts/.env.example),
+# поэтому окружение выставляем до импорта.
+os.environ.setdefault("NOTION_WATCH", "%s=Катя,%s=Бэлла" % (KATYA, BELLA))
+os.environ.setdefault("TG_OWNER_CHAT", "1")
+
+import notion_mentions as nm  # noqa: E402
 PRODUCT = "3e3612c7-62af-81bf-ad80-c763613bada2"
 NOW = datetime.datetime(2026, 9, 29, 15, 0, tzinfo=datetime.timezone.utc)
 

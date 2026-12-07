@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Главное меню администратора — макет</title>
+<style>
+  :root{
+    --bg:#f3f4f6; --card:#ffffff; --line:#e4e6eb; --text:#1f2329;
+    --muted:#8a9099; --accent:#2b6cb0; --accent-soft:#eaf1fa;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:14px/1.45 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 24px;
+    display:flex;align-items:center;gap:16px;position:sticky;top:0}
+  .logo{font-weight:700;font-size:17px;letter-spacing:.2px;color:var(--accent)}
+  h1{font-size:20px;margin:0;font-weight:600}
+  .spacer{flex:1}
+  .who{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+  .chip{background:var(--accent-soft);color:var(--accent);border-radius:999px;
+    padding:3px 10px;font-size:12px;font-weight:600}
+  .avatar{width:28px;height:28px;border-radius:50%;background:#dfe3e8;display:grid;
+    place-items:center;font-size:12px;color:#5b616b;font-weight:600}
+  main{max-width:1240px;margin:0 auto;padding:20px 24px 56px}
+  .switch{background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:10px 14px;margin:0 0 16px;display:flex;align-items:center;gap:10px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04)}
+  .switch .lbl{font-size:13px;color:var(--muted);font-weight:600;margin-right:2px}
+  .switch a{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+    border:1px solid var(--line);color:var(--text);text-decoration:none;font-size:13px}
+  .switch a:hover{border-color:var(--accent);color:var(--accent)}
+  .switch a.on{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+  .grid{columns:3;column-gap:16px}
+  .group{background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:14px 8px 10px;box-shadow:0 1px 2px rgba(16,24,40,.04);
+    break-inside:avoid;margin:0 0 16px}
+  .group > h2{font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);
+    margin:0 0 8px;padding:0 10px;font-weight:700}
+  a.item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;
+    color:var(--text);text-decoration:none}
+  a.item:hover{background:var(--accent-soft);color:var(--accent)}
+  .ic{width:22px;text-align:center;font-size:15px;flex:none}
+  .nm{flex:1}
+  .badge{background:#e53e3e;color:#fff;border-radius:999px;font-size:11px;
+    font-weight:700;padding:1px 7px}
+  .ext{color:var(--muted);font-size:11px}
+  footer{max-width:1240px;margin:0 auto;padding:0 24px 32px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">ozma</span>
+  <h1>Главное меню</h1>
+  <div class="spacer"></div>
+  <div class="who">
+    <span class="chip">Администратор</span>
+    <span>info@gogol.school</span>
+    <span class="avatar">ГШ</span>
+  </div>
+</header>
+
+<main>
+  <div class="switch">
+    <span class="lbl">Вид меню:</span>
+    <a class="on" href="#">👤 Меню администратора</a>
+    <a href="#">🗂 Полное меню</a>
+  </div>
+  <div class="grid">
+
+    <section class="group">
+      <h2>Набор и продажи</h2>
+      <a class="item" href="#"><span class="ic">🌍</span><span class="nm">Заявки с сайта</span></a>
+      <a class="item" href="#"><span class="ic">🎓</span><span class="nm">Студенты</span></a>
+      <a class="item" href="#"><span class="ic">◾</span><span class="nm">Чёрный список</span></a>
+      <a class="item" href="#"><span class="ic">🌟</span><span class="nm">Обновить бонусы</span><span class="ext">↗</span></a>
+      <a class="item" href="#"><span class="ic">💬</span><span class="nm">Действия</span></a>
+      <a class="item" href="#"><span class="ic">👕</span><span class="nm">Продажи мерча</span></a>
+    </section>
+
+    <section class="group">
+      <h2>Учебный процесс</h2>
+      <a class="item" href="#"><span class="ic">⭐️</span><span class="nm">Продукты</span></a>
+      <a class="item" href="#"><span class="ic">🧺</span><span class="nm">Корзинки продуктов</span></a>
+      <a class="item" href="#"><span class="ic">👯‍♀️</span><span class="nm">Занятия</span></a>
+      <a class="item" href="#"><span class="ic">✅</span><span class="nm">Проверка отметок мастеров</span></a>
+      <a class="item" href="#"><span class="ic">🕒</span><span class="nm">Смены админов</span></a>
+      <a class="item" href="#"><span class="ic">⌛️</span><span class="nm">График прихода мастеров и админов</span></a>
+    </section>
+
+    <section class="group">
+      <h2>Чаты</h2>
+      <a class="item" href="#"><span class="ic">💬</span><span class="nm">Чаты WhatsApp</span></a>
+      <a class="item" href="#"><span class="ic">💬</span><span class="nm">Чаты Telegram Bot</span><span class="badge">7</span></a>
+      <a class="item" href="#"><span class="ic">💬</span><span class="nm">Чаты GetMyBot</span></a>
+    </section>
+
+    <section class="group">
+      <h2>Деньги</h2>
+      <a class="item" href="#"><span class="ic">💸</span><span class="nm">Ежедневный отчёт</span></a>
+      <a class="item" href="#"><span class="ic">👀</span><span class="nm">Отслеживание оплат</span></a>
+      <a class="item" href="#"><span class="ic">⏎</span><span class="nm">Возвраты</span></a>
+      <a class="item" href="#"><span class="ic">🧾</span><span class="nm">Рассрочки</span></a>
+      <a class="item" href="#"><span class="ic">🎁</span><span class="nm">Сертификаты</span></a>
+    </section>
+
+    <section class="group">
+      <h2>Маркетинг и рассылки</h2>
+      <a class="item" href="#"><span class="ic">📋</span><span class="nm">Списки</span></a>
+      <a class="item" href="#"><span class="ic">📨</span><span class="nm">Статусы по рассылкам</span></a>
+      <a class="item" href="#"><span class="ic">📨</span><span class="nm">Статусы рассылок WhatsApp</span></a>
+      <a class="item" href="#"><span class="ic">🎁</span><span class="nm">Промокоды</span></a>
+      <a class="item" href="#"><span class="ic">🎁</span><span class="nm">Реферальные промокоды</span></a>
+    </section>
+
+    <section class="group">
+      <h2>Служебное</h2>
+      <a class="item" href="#"><span class="ic">🏢</span><span class="nm">Компании</span></a>
+      <a class="item" href="#"><span class="ic">📬</span><span class="nm">Дедубликатор</span></a>
+      <a class="item" href="#"><span class="ic">📓</span><span class="nm">Справочники</span></a>
+      <a class="item" href="#"><span class="ic">🤖</span><span class="nm">Бот админов</span></a>
+    </section>
+
+    <section class="group">
+      <h2>Timepad</h2>
+      <a class="item" href="#"><span class="ic">🎓</span><span class="nm">Контакты из сервиса Timepad</span></a>
+      <a class="item" href="#"><span class="ic">👥</span><span class="nm">Регистрации на собеседования</span></a>
+    </section>
+
+  </div>
+</main>
+<footer>Макет: 30 разделов администратора в 7 группах. Вид меню берётся из профиля аккаунта;
+профиль не заполнен — открывается полное меню. Переключатель вверху ведёт на то же меню с другим профилем.</footer>
+</body>
+</html>

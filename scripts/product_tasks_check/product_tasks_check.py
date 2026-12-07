@@ -49,7 +49,8 @@ PAY_RE = re.compile(r"/payment/(\d+)")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAILS_FILE = os.path.join(HERE, "fails.json")
-OWNER_CHAT = 197654998                           # личка Бэллы (как OWNER_CHAT у Тейлор)
+OWNER_CHAT = os.environ.get("TG_OWNER_CHAT", "")  # личка владельца (как OWNER_CHAT у Тейлор)
+NEEDED = (("TG_OWNER_CHAT", OWNER_CHAT),)
 FAIL_ALERT_AFTER = 3
 MSK = datetime.timezone(datetime.timedelta(hours=3))
 
@@ -514,5 +515,15 @@ def main(argv=None):
     return 0
 
 
+def require_env():
+    """Публичный репозиторий: id чатов и людей живут в .env, не в коде.
+    Список переменных и к какому .env на сервере они относятся — scripts/.env.example."""
+    missing = [n for n, v in NEEDED if not v]
+    if missing:
+        sys.exit("нет переменных окружения: %s — см. scripts/.env.example"
+                 % ", ".join(missing))
+
+
 if __name__ == "__main__":
+    require_env()
     sys.exit(main())

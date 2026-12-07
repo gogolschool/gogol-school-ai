@@ -13,7 +13,7 @@ NOW = datetime.datetime(2026, 10, 3, 9, 0, tzinfo=datetime.timezone.utc)
 def prod(pid=12600, **kw):
     p = {"id": pid, "name": "SoftLine · SoftLine · октябрь 2026", "deleted": False, "status": "Согласовано",
          "price": 340000, "disk": None, "customer": "SoftLine", "contact": "Мария", "tg": "@MF0kina",
-         "descr": None, "start": "2026-10-05", "manager": "Сучкова Александра Офис",
+         "descr": None, "start": "2026-10-05", "manager": "Иванова Мария Офис",
          "deal": "SoftLine · сентябрь 2026", "deal_contact": "Мария", "deal_resp": None,
          "client": "SoftLine", "deal_client": "SoftLine", "first_lesson": None}
     p.update(kw)
@@ -58,7 +58,7 @@ def test_links_to_product_exact_id():
 def test_task_properties():
     props = bt.task_properties(prod(disk="https://disk/x"), datetime.date(2026, 10, 3))
     assert props["Дедлайн"]["date"]["start"] == "2026-10-06"
-    assert props["Ответственный"]["people"][0]["id"] == bt.KATYA
+    assert props["Ответственный"]["people"][0]["id"] == bt.ASSIGNEE
     assert props["Процессы"]["multi_select"] == [{"name": "b2b клиенты"}]
     assert props[bt.LINK_PROP]["url"].endswith("?id=12600")
     assert props["Сумма"] == {"number": 340000}
