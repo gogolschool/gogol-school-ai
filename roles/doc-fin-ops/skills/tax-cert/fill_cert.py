@@ -185,6 +185,48 @@ def build_values(data, errors):
     return v, same
 
 
+FONT_CANDIDATES = [
+    "/System/Library/Fonts/Supplemental/Courier New.ttf",            # macOS
+    "C:/Windows/Fonts/cour.ttf",                                     # Windows
+    "/usr/share/fonts/truetype/msttcorefonts/Courier_New.ttf",       # Linux
+]
+
+
+RIGHT_ALIGN = {"Text15.0"}   # сумма расходов, рубли
+
+
+def flatten(doc, fitz):
+    """Впечатать значения полей в страницу шрифтом Courier New (как в справках
+    из КонсультантПлюс) и убрать поля: иначе просмотрщики рисуют Helvetica,
+    теряют кавычки и не раскладывают текст по клеточкам."""
+    font_file = next((f for f in FONT_CANDIDATES if os.path.exists(f)), None)
+    if not font_file:
+        print("ВНИМАНИЕ: не найден Courier New — поля оставлены заполняемыми",
+              file=sys.stderr)
+        return
+    font = fitz.Font(fontfile=font_file)
+    for page in doc:
+        items = [(w.field_name, w.field_value or "", fitz.Rect(w.rect), w.text_maxlen,
+                  w.field_flags, w.text_fontsize or 12) for w in page.widgets()]
+        for w in list(page.widgets()):
+            page.delete_widget(w)
+        page.insert_font(fontname="cn", fontfile=font_file)
+        for name, value, r, maxlen, flags, fs in items:
+            if not value:
+                continue
+            size = fs * 0.79
+            y = r.y0 + (r.height + size * 0.7) / 2
+            if flags & (1 << 24) and maxlen:      # comb: символ в свою клетку
+                cw = r.width / maxlen
+                # рубли суммы прижимаем вправо, к копейкам — как в справках КонсультантПлюс
+                shift = max(0, maxlen - len(value)) if name in RIGHT_ALIGN else 0
+                for i, ch in enumerate(value[:maxlen], start=shift):
+                    x = r.x0 + i * cw + (cw - font.text_length(ch, size)) / 2
+                    page.insert_text((x, y), ch, fontname="cn", fontsize=size)
+            else:
+                page.insert_text((r.x0 + 1, y), value, fontname="cn", fontsize=size)
+
+
 def main():
     if len(sys.argv) < 2:
         fail("укажи JSON-файл с данными: python3 fill_cert.py data.json")
@@ -239,7 +281,8 @@ def main():
     if same == 1:
         doc.delete_page(1)          # вторую страницу не сохраняем и не печатаем
 
-    doc.save(out)
+    flatten(doc, fitz)
+    doc.save(out, garbage=3, deflate=True)
     doc.close()
     print(out)
 
